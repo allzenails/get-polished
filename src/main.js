@@ -49,7 +49,8 @@ const state = {
   savingWear: false,
   wearMessage: '',
   csvStatus: '',
-  importingCsv: false
+  importingCsv: false,
+  mobileMenuOpen: false
 };
 
 function escapeHtml(str) {
@@ -121,51 +122,81 @@ const NAV_TABS = [
   { id: 'settings', icon: '⚙️', label: 'Settings' }
 ];
 
+const TAB_TITLES = {
+  collection: 'Collection',
+  pick: 'Pick for Me',
+  history: 'History & Recap',
+  settings: 'Settings'
+};
+
 function renderTopbar(showNav = false) {
   const label = state.theme === 'pastel' ? `Pastel (${state.pastel})` : state.theme;
   const icon = THEME_ICONS[state.theme] || '◐';
+  const heading = showNav ? TAB_TITLES[state.tab] || 'Get Polished' : 'Get Polished';
   return `
     <header class="topbar">
       <div class="topbar-inner">
-        <h1>Get Polished</h1>
-        ${
-          showNav
-            ? `<nav class="top-nav" aria-label="Main navigation">
-                ${NAV_TABS.map(
-                  (t) =>
-                    `<button class="top-nav-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">
-                      <span>${t.icon}</span>
-                      <span>${t.label}</span>
-                    </button>`
-                ).join('')}
-              </nav>`
-            : ''
-        }
+        <div class="topbar-left">
+          ${
+            showNav
+              ? `<button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="${state.mobileMenuOpen}">☰</button>`
+              : ''
+          }
+          <h1>${heading}</h1>
+        </div>
         <button class="theme-btn" id="themeBtn" type="button" title="Theme: ${label}" aria-label="Switch theme (currently ${label})" data-theme-icon="${state.theme}">${icon}</button>
       </div>
     </header>
   `;
 }
 
-function renderBottomNav() {
-  const tabs = [
-    { id: 'collection', icon: '💅', label: 'Collection' },
-    { id: 'pick', icon: '✨', label: 'Pick for Me' },
-    { id: 'history', icon: '📅', label: 'History' },
-    { id: 'settings', icon: '⚙️', label: 'Settings' }
-  ];
+function renderSidebar() {
   return `
-    <nav class="bottom-nav">
-      ${tabs
-        .map(
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="sidebar-brand">
+        <span class="sidebar-logo">💅</span>
+        <span class="sidebar-title">Get Polished</span>
+      </div>
+      <nav class="sidebar-nav">
+        ${NAV_TABS.map(
           (t) => `
-        <button class="nav-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">
-          <span>${t.icon}</span>
-          <span>${t.label}</span>
-        </button>`
-        )
-        .join('')}
-    </nav>
+          <button class="sidebar-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">
+            <span class="sidebar-icon">${t.icon}</span>
+            <span>${t.label}</span>
+          </button>`
+        ).join('')}
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">${escapeHtml(state.user?.email || '')}</div>
+        <button class="sidebar-signout" id="sidebarSignOutBtn" type="button">Sign out</button>
+      </div>
+    </aside>
+  `;
+}
+
+function renderMobileDrawer() {
+  if (!state.mobileMenuOpen) return '';
+  return `
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+    <aside class="drawer" aria-label="Mobile navigation">
+      <div class="drawer-header">
+        <span class="sidebar-title">Get Polished</span>
+        <button class="icon-btn" id="closeDrawerBtn" type="button" aria-label="Close menu">✕</button>
+      </div>
+      <nav class="sidebar-nav">
+        ${NAV_TABS.map(
+          (t) => `
+          <button class="sidebar-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">
+            <span class="sidebar-icon">${t.icon}</span>
+            <span>${t.label}</span>
+          </button>`
+        ).join('')}
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">${escapeHtml(state.user?.email || '')}</div>
+        <button class="sidebar-signout" id="drawerSignOutBtn" type="button">Sign out</button>
+      </div>
+    </aside>
   `;
 }
 
@@ -618,11 +649,33 @@ function bindEvents() {
   document.getElementById('signOutBtn')?.addEventListener('click', async () => {
     await supabase.auth.signOut();
   });
+  document.getElementById('sidebarSignOutBtn')?.addEventListener('click', async () => {
+    await supabase.auth.signOut();
+  });
+  document.getElementById('drawerSignOutBtn')?.addEventListener('click', async () => {
+    state.mobileMenuOpen = false;
+    await supabase.auth.signOut();
+  });
+
+  // Mobile drawer
+  document.getElementById('menuBtn')?.addEventListener('click', () => {
+    state.mobileMenuOpen = !state.mobileMenuOpen;
+    render();
+  });
+  document.getElementById('closeDrawerBtn')?.addEventListener('click', () => {
+    state.mobileMenuOpen = false;
+    render();
+  });
+  document.getElementById('drawerBackdrop')?.addEventListener('click', () => {
+    state.mobileMenuOpen = false;
+    render();
+  });
 
   // Navigation & Theme
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.tab = btn.dataset.tab;
+      state.mobileMenuOpen = false;
       render();
     });
   });

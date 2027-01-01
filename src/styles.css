@@ -380,7 +380,7 @@ body {
 .fab {
   position: fixed;
   right: 16px;
-  bottom: calc(var(--nav-h) + 16px);
+  bottom: 20px;
   width: 52px;
   height: 52px;
   border-radius: 50%;
@@ -401,19 +401,25 @@ body {
 
 @media (min-width: 768px) {
   body {
-    padding-bottom: 32px;
+    padding-bottom: 0;
   }
 
-  .topbar-inner {
-    padding: 12px 24px;
+  .app-content {
+    padding-bottom: 36px;
   }
 
-  .top-nav {
+  .sidebar {
     display: flex;
   }
 
-  .bottom-nav {
+  .menu-btn,
+  .drawer,
+  .drawer-backdrop {
     display: none;
+  }
+
+  .topbar-inner {
+    padding: 14px 24px;
   }
 
   .container {
