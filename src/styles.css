@@ -123,6 +123,21 @@ body {
   text-overflow: ellipsis;
 }
 
+.topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.desktop-only-heading {
+  display: none;
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
 .brand-mark {
   width: 32px;
   height: 32px;
@@ -138,8 +153,23 @@ body {
 }
 
 .brand-title {
-  letter-spacing: -0.02em;
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+  letter-spacing: -0.01em;
   color: var(--accent);
+  white-space: nowrap;
+}
+
+.brand-get {
+  font-weight: 300;
+}
+
+.brand-polished {
+  font-style: italic;
+  font-weight: 600;
+}
+
+.brand-bang {
+  font-weight: 500;
 }
 
 .page-heading {
@@ -571,8 +601,13 @@ body {
 
   .menu-btn,
   .drawer,
-  .drawer-backdrop {
+  .drawer-backdrop,
+  .mobile-only-brand {
     display: none;
+  }
+
+  .desktop-only-heading {
+    display: block;
   }
 
   .topbar-inner {

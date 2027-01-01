@@ -135,10 +135,13 @@ function renderBrandMark() {
   return `<span class="brand-mark" aria-hidden="true">💅</span>`;
 }
 
+function renderBrandTitle() {
+  return `<span class="brand-title"><span class="brand-get">Get</span> <em class="brand-polished">Polished</em><span class="brand-bang">!</span></span>`;
+}
+
 function renderTopbar(showNav = false) {
   const label = state.theme === 'pastel' ? `Pastel (${state.pastel})` : state.theme;
   const icon = THEME_ICONS[state.theme] || '◐';
-  const heading = showNav ? TAB_TITLES[state.tab] || 'Get Polished' : 'Get Polished';
   return `
     <header class="topbar">
       <div class="topbar-inner">
@@ -148,8 +151,11 @@ function renderTopbar(showNav = false) {
               ? `<button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="${state.mobileMenuOpen}">☰</button>`
               : ''
           }
-          ${showNav ? '' : renderBrandMark()}
-          <h1 class="${showNav ? 'page-heading' : 'brand-title'}">${heading}</h1>
+          <div class="topbar-brand ${showNav ? 'mobile-only-brand' : ''}">
+            ${renderBrandMark()}
+            <h1>${renderBrandTitle()}</h1>
+          </div>
+          ${showNav ? `<h2 class="page-heading desktop-only-heading">${TAB_TITLES[state.tab] || 'Collection'}</h2>` : ''}
         </div>
         <button class="theme-btn" id="themeBtn" type="button" title="Theme: ${label}" aria-label="Switch theme (currently ${label})" data-theme-icon="${state.theme}">${icon}</button>
       </div>
@@ -162,7 +168,7 @@ function renderSidebar() {
     <aside class="sidebar" aria-label="Main navigation">
       <div class="sidebar-brand">
         ${renderBrandMark()}
-        <span class="brand-title sidebar-title">Get Polished</span>
+        <span class="sidebar-title">${renderBrandTitle()}</span>
       </div>
       <nav class="sidebar-nav">
         ${NAV_TABS.map(
@@ -187,7 +193,7 @@ function renderMobileDrawer() {
     <div class="drawer-backdrop" id="drawerBackdrop"></div>
     <aside class="drawer" aria-label="Mobile navigation">
       <div class="drawer-header">
-        <span class="sidebar-title">Get Polished</span>
+        <span class="sidebar-title">${renderBrandTitle()}</span>
         <button class="icon-btn" id="closeDrawerBtn" type="button" aria-label="Close menu">✕</button>
       </div>
       <nav class="sidebar-nav">
