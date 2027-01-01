@@ -91,6 +91,7 @@ function cycleTheme() {
 async function loadUserData() {
   if (!supabase || !state.user) return;
   state.loadingData = true;
+  state.dataError = '';
   render();
 
   try {
@@ -104,9 +105,19 @@ async function loadUserData() {
       supabase.from('custom_tags').select('*').order('label', { ascending: true })
     ]);
 
-    if (!polishesRes.error && polishesRes.data) state.polishes = polishesRes.data;
-    if (!logsRes.error && logsRes.data) state.wearLogs = logsRes.data;
-    if (!tagsRes.error && tagsRes.data) state.customTags = tagsRes.data;
+    const errors = [];
+    if (polishesRes.error) errors.push(`Polishes: ${polishesRes.error.message}`);
+    else if (polishesRes.data) state.polishes = polishesRes.data;
+
+    if (logsRes.error) errors.push(`Wear logs: ${logsRes.error.message}`);
+    else if (logsRes.data) state.wearLogs = logsRes.data;
+
+    if (tagsRes.error) errors.push(`Tags: ${tagsRes.error.message}`);
+    else if (tagsRes.data) state.customTags = tagsRes.data;
+
+    if (errors.length) state.dataError = errors.join(' • ');
+  } catch (err) {
+    state.dataError = err?.message || 'Could not reach Supabase database.';
   } finally {
     state.loadingData = false;
     render();
@@ -1008,22 +1019,39 @@ function render() {
   }
 
   const showNav = isConfigured && state.user;
-  if (showNav) {
+  const errorBanner = state.dataError
+    ? `<div class="container" style="padding-bottom:0"><div class="warn-banner">${escapeHtml(state.dataError)}</div></div>`
+    : '';
+
+  try {
+    if (showNav) {
+      app.innerHTML = `
+        <div class="app-shell">
+          ${renderSidebar()}
+          <div class="app-main">
+            ${renderTopbar(true)}
+            <main class="app-content">${errorBanner}${body}</main>
+          </div>
+        </div>
+        ${renderMobileDrawer()}
+        ${renderPolishDetailModal()}
+      `;
+    } else {
+      app.innerHTML = `${renderTopbar(false)}${errorBanner}${body}`;
+    }
+    bindEvents();
+  } catch (err) {
+    console.error('Render error:', err);
     app.innerHTML = `
-      <div class="app-shell">
-        ${renderSidebar()}
-        <div class="app-main">
-          ${renderTopbar(true)}
-          <main class="app-content">${body}</main>
+      <div class="container" style="max-width:480px;margin-top:32px">
+        <div class="card">
+          <h2 style="margin-top:0">Something went wrong</h2>
+          <p class="warn-banner">${escapeHtml(err?.message || String(err))}</p>
+          <button class="btn btn-primary" type="button" onclick="location.reload()">Reload</button>
         </div>
       </div>
-      ${renderMobileDrawer()}
-      ${renderPolishDetailModal()}
     `;
-  } else {
-    app.innerHTML = `${renderTopbar(false)}${body}`;
   }
-  bindEvents();
   const activeInput = document.getElementById('activeEditInput');
   if (activeInput) {
     activeInput.focus();
@@ -1635,8 +1663,23 @@ function bindEvents() {
 }
 
 // Initialize app + Supabase auth listener
-applyTheme();
-render();
+function boot() {
+  applyTheme();
+  render();
+}
+
+window.addEventListener('error', (e) => {
+  const app = document.getElementById('app');
+  if (app && !app.innerHTML.trim()) {
+    app.innerHTML = `<div class="container" style="max-width:480px;margin-top:32px"><div class="card"><h2 style="margin-top:0">Load error</h2><p class="warn-banner">${escapeHtml(e.message || 'Unknown error')}</p><button class="btn btn-primary" type="button" onclick="location.reload()">Reload</button></div></div>`;
+  }
+});
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
 
 if (isConfigured && supabase) {
   const finishAuthCheck = (session) => {
