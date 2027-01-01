@@ -52,7 +52,10 @@ const state = {
   wearMessage: '',
   csvStatus: '',
   importingCsv: false,
-  mobileMenuOpen: false
+  mobileMenuOpen: false,
+  selectedPolishId: null,
+  editingField: null,
+  detailSaveStatus: ''
 };
 
 function escapeHtml(str) {
@@ -358,7 +361,7 @@ function renderCollectionTab() {
         ${shown
           .map(
             (p) => `
-          <div class="tile">
+          <div class="tile tile-clickable" data-open-polish="${p.id}" role="button" tabindex="0">
             ${
               p.cover_thumb_url
                 ? `<img class="tile-img" src="${escapeHtml(p.cover_thumb_url)}" alt="${escapeHtml(p.name)}" loading="lazy" />`
@@ -605,6 +608,150 @@ function renderSettingsTab() {
   `;
 }
 
+const DETAIL_FIELD_CONFIG = [
+  { key: 'name', label: 'Name', type: 'text', placeholder: 'Polish name' },
+  { key: 'brand', label: 'Brand', type: 'text', placeholder: 'e.g., ILNP, Mooncat' },
+  { key: 'status', label: 'Status', type: 'select', options: ['owned', 'wishlist', 'low', 'destashed'] },
+  { key: 'colors', label: 'Colors', type: 'array', placeholder: 'Comma-separated (e.g., Red, Berry)' },
+  { key: 'types', label: 'Types / Effects', type: 'array', placeholder: 'Comma-separated (e.g., Shimmer, Holo)' },
+  { key: 'glitter_size', label: 'Glitter Size', type: 'select', options: GLITTER_SIZES },
+  { key: 'finish', label: 'Finish', type: 'select', options: ['glossy', 'matte', 'satin', 'textured'] },
+  { key: 'opacity', label: 'Opacity / Coats', type: 'select', options: ['1 coat', '2 coats', '3+ coats', 'sheer/topper'] },
+  { key: 'depth', label: 'Depth', type: 'select', options: ['', 'light', 'medium', 'dark'] },
+  { key: 'undertone', label: 'Undertone', type: 'select', options: ['', 'cool', 'warm', 'neutral'] },
+  { key: 'seasons', label: 'Seasons', type: 'array', placeholder: SEASONS.join(', ') },
+  { key: 'holidays', label: 'Holidays / Occasions', type: 'array', placeholder: 'Comma-separated' },
+  { key: 'moods', label: 'Moods / Vibes', type: 'array', placeholder: DEFAULT_MOODS.join(', ') },
+  { key: 'notes', label: 'Notes', type: 'textarea', placeholder: 'Formula quirks, staining warning, pairing ideas...' }
+];
+
+async function updatePolishField(polishId, key, rawValue, type = 'text') {
+  const polish = state.polishes.find((p) => p.id === polishId);
+  if (!polish || !supabase || !state.user) return;
+
+  let value = rawValue;
+  if (type === 'array') {
+    value = String(rawValue || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } else if (type === 'text' || type === 'textarea') {
+    value = String(rawValue ?? '').trim();
+    if (key === 'name' && !value) {
+      state.editingField = null;
+      render();
+      return;
+    }
+  }
+
+  polish[key] = value;
+  state.detailSaveStatus = 'Saving...';
+  const statusEl = document.getElementById('detailSaveStatus');
+  if (statusEl) statusEl.textContent = 'Saving...';
+
+  const { error } = await supabase.from('polishes').update({ [key]: value }).eq('id', polishId);
+  if (error) {
+    state.detailSaveStatus = `Error: ${error.message}`;
+  } else {
+    state.detailSaveStatus = 'Saved';
+  }
+  const updatedStatusEl = document.getElementById('detailSaveStatus');
+  if (updatedStatusEl) updatedStatusEl.textContent = state.detailSaveStatus;
+}
+
+function renderPolishDetailModal() {
+  if (!state.selectedPolishId) return '';
+  const p = state.polishes.find((x) => x.id === state.selectedPolishId);
+  if (!p) return '';
+
+  const imgSrc = p.cover_photo_url || p.cover_thumb_url;
+
+  return `
+    <div class="drawer-backdrop" id="detailBackdrop"></div>
+    <div class="detail-modal" role="dialog" aria-modal="true" aria-label="Polish details">
+      <div class="detail-header">
+        <div>
+          <div class="muted" style="font-size:0.78rem">${escapeHtml(p.brand || 'No brand')}</div>
+          <h2 style="margin:0;font-size:1.15rem">${escapeHtml(p.name)}</h2>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="detail-save-status" id="detailSaveStatus">${escapeHtml(state.detailSaveStatus)}</span>
+          <button class="icon-btn" id="closeDetailBtn" type="button" aria-label="Close details">✕</button>
+        </div>
+      </div>
+
+      <div class="detail-body">
+        <div class="detail-photo-row">
+          ${
+            imgSrc
+              ? `<img class="detail-photo" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" />`
+              : `<div class="detail-photo detail-photo-empty">No photo yet</div>`
+          }
+          <label class="btn" style="cursor:pointer">
+            📷 ${imgSrc ? 'Replace photo' : 'Add photo'}
+            <input type="file" id="detailPhotoInput" accept="image/*" style="display:none" />
+          </label>
+        </div>
+
+        <div class="detail-toggles">
+          <button class="chip ${p.is_dan_color ? 'active' : ''}" id="detailToggleDan" type="button">
+            ${p.is_dan_color ? '✓ ' : ''}Dan Color
+          </button>
+          <button class="chip ${p.is_magnetic ? 'active' : ''}" id="detailToggleMagnetic" type="button">
+            ${p.is_magnetic ? '✓ ' : ''}Magnetic
+          </button>
+        </div>
+
+        <p class="muted" style="margin:8px 0 10px;font-size:0.8rem">Tap any field below to edit live:</p>
+
+        <div class="detail-fields">
+          ${DETAIL_FIELD_CONFIG.map((f) => {
+            const isEditing = state.editingField === f.key;
+            const rawVal = p[f.key];
+            const displayVal = Array.isArray(rawVal)
+              ? rawVal.length
+                ? rawVal.join(', ')
+                : ''
+              : rawVal ?? '';
+
+            let valueHtml = '';
+            if (isEditing) {
+              if (f.type === 'select') {
+                valueHtml = `
+                  <select class="detail-inline-input" id="activeEditInput" data-edit-key="${f.key}" data-edit-type="${f.type}">
+                    ${f.options
+                      .map(
+                        (opt) =>
+                          `<option value="${escapeHtml(opt)}" ${String(displayVal) === String(opt) ? 'selected' : ''}>${opt || '— none —'}</option>`
+                      )
+                      .join('')}
+                  </select>`;
+              } else if (f.type === 'textarea') {
+                valueHtml = `<textarea class="detail-inline-input" id="activeEditInput" rows="3" data-edit-key="${f.key}" data-edit-type="${f.type}" placeholder="${escapeHtml(f.placeholder || '')}">${escapeHtml(displayVal)}</textarea>`;
+              } else {
+                valueHtml = `<input class="detail-inline-input" id="activeEditInput" type="text" data-edit-key="${f.key}" data-edit-type="${f.type}" value="${escapeHtml(displayVal)}" placeholder="${escapeHtml(f.placeholder || '')}" />`;
+              }
+            } else {
+              valueHtml = `<div class="detail-value ${displayVal ? '' : 'detail-value-empty'}">${displayVal ? escapeHtml(displayVal) : 'Tap to add'}</div>`;
+            }
+
+            return `
+              <div class="detail-row ${isEditing ? 'editing' : ''}" data-start-edit="${f.key}">
+                <div class="detail-label">${f.label}</div>
+                <div class="detail-control">${valueHtml}</div>
+              </div>`;
+          }).join('')}
+        </div>
+
+        <div class="detail-meta-footer">
+          <span class="muted">Worn <strong>${p.wear_count || 0}</strong> time(s) · Last worn: <strong>${escapeHtml(p.last_worn_at || 'Never')}</strong></span>
+          <button class="btn" id="deletePolishBtn" type="button" style="color:#c0392b;border-color:rgba(192,57,43,0.35)">Delete</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function render() {
   const app = document.getElementById('app');
   let body = '';
@@ -636,11 +783,20 @@ function render() {
         </div>
       </div>
       ${renderMobileDrawer()}
+      ${renderPolishDetailModal()}
     `;
   } else {
     app.innerHTML = `${renderTopbar(false)}${body}`;
   }
   bindEvents();
+  const activeInput = document.getElementById('activeEditInput');
+  if (activeInput) {
+    activeInput.focus();
+    if (activeInput.tagName === 'INPUT') {
+      const len = activeInput.value.length;
+      activeInput.setSelectionRange(len, len);
+    }
+  }
 }
 
 function bindEvents() {
@@ -1007,6 +1163,132 @@ function bindEvents() {
       state.importingCsv = false;
       render();
     }
+  });
+
+  // Polish Detail Modal (open, close, toggles, click-to-edit live save, photo replace, delete)
+  document.querySelectorAll('[data-open-polish]').forEach((card) => {
+    const open = () => {
+      state.selectedPolishId = card.dataset.openPolish;
+      state.editingField = null;
+      state.detailSaveStatus = '';
+      render();
+    };
+    card.addEventListener('click', open);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
+
+  const closeDetail = () => {
+    state.selectedPolishId = null;
+    state.editingField = null;
+    state.detailSaveStatus = '';
+    render();
+  };
+  document.getElementById('closeDetailBtn')?.addEventListener('click', closeDetail);
+  document.getElementById('detailBackdrop')?.addEventListener('click', closeDetail);
+
+  document.getElementById('detailToggleDan')?.addEventListener('click', async () => {
+    const p = state.polishes.find((x) => x.id === state.selectedPolishId);
+    if (!p) return;
+    await updatePolishField(p.id, 'is_dan_color', !p.is_dan_color, 'boolean');
+    render();
+  });
+
+  document.getElementById('detailToggleMagnetic')?.addEventListener('click', async () => {
+    const p = state.polishes.find((x) => x.id === state.selectedPolishId);
+    if (!p) return;
+    await updatePolishField(p.id, 'is_magnetic', !p.is_magnetic, 'boolean');
+    render();
+  });
+
+  document.querySelectorAll('[data-start-edit]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const key = row.dataset.startEdit;
+      if (state.editingField === key) return;
+      state.editingField = key;
+      render();
+    });
+  });
+
+  const activeEdit = document.getElementById('activeEditInput');
+  if (activeEdit) {
+    activeEdit.addEventListener('click', (e) => e.stopPropagation());
+    const key = activeEdit.dataset.editKey;
+    const type = activeEdit.dataset.editType;
+    const pid = state.selectedPolishId;
+
+    const commit = async () => {
+      await updatePolishField(pid, key, activeEdit.value, type);
+      if (state.editingField === key) {
+        state.editingField = null;
+        render();
+      }
+    };
+
+    if (activeEdit.tagName === 'SELECT') {
+      activeEdit.addEventListener('change', commit);
+      activeEdit.addEventListener('blur', () => {
+        if (state.editingField === key) {
+          state.editingField = null;
+          render();
+        }
+      });
+    } else {
+      activeEdit.addEventListener('blur', commit);
+      activeEdit.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          state.editingField = null;
+          render();
+        } else if (e.key === 'Enter' && activeEdit.tagName === 'INPUT') {
+          e.preventDefault();
+          activeEdit.blur();
+        }
+      });
+    }
+  }
+
+  document.getElementById('detailPhotoInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    const p = state.polishes.find((x) => x.id === state.selectedPolishId);
+    if (!file || !p || !supabase || !state.user) return;
+    state.detailSaveStatus = 'Uploading photo...';
+    const statusEl = document.getElementById('detailSaveStatus');
+    if (statusEl) statusEl.textContent = state.detailSaveStatus;
+    try {
+      const uploaded = await uploadTwoSizePhoto(supabase, state.user.id, file, 'polishes');
+      await supabase
+        .from('polishes')
+        .update({ cover_thumb_url: uploaded.thumbUrl, cover_photo_url: uploaded.fullUrl })
+        .eq('id', p.id);
+      await supabase.from('polish_photos').insert({
+        owner_id: state.user.id,
+        polish_id: p.id,
+        thumb_path: uploaded.thumbPath,
+        thumb_url: uploaded.thumbUrl,
+        full_path: uploaded.fullPath,
+        full_url: uploaded.fullUrl,
+        is_cover: true
+      });
+      p.cover_thumb_url = uploaded.thumbUrl;
+      p.cover_photo_url = uploaded.fullUrl;
+      state.detailSaveStatus = 'Photo saved';
+    } catch (err) {
+      state.detailSaveStatus = `Photo failed: ${err.message || err}`;
+    }
+    render();
+  });
+
+  document.getElementById('deletePolishBtn')?.addEventListener('click', async () => {
+    const p = state.polishes.find((x) => x.id === state.selectedPolishId);
+    if (!p || !supabase || !state.user) return;
+    if (!confirm(`Delete "${p.name}"? This cannot be undone.`)) return;
+    await supabase.from('polishes').delete().eq('id', p.id);
+    state.polishes = state.polishes.filter((x) => x.id !== p.id);
+    closeDetail();
   });
 }
 
