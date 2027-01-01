@@ -31,13 +31,21 @@ const state = {
   authMessage: '',
   authError: '',
   loadingData: false,
+  dataError: '',
   polishes: [],
   wearLogs: [],
   customTags: [],
   search: '',
   danOnly: false,
   magneticOnly: false,
+  unwornOnly: false,
+  ratedOnly: false,
+  statusFilter: '',
   seasonFilter: '',
+  selectedColors: [],
+  showColorWheel: false,
+  showFilters: false,
+  sortBy: 'recent',
   pageSize: 48,
   page: 1,
   recDanOnly: false,
@@ -1000,30 +1008,32 @@ function renderPolishDetailModal() {
 
 function render() {
   const app = document.getElementById('app');
-  let body = '';
-
-  if (!isConfigured) {
-    body = renderSetupCard();
-  } else if (state.authLoading) {
-    body = `<div class="container"><div class="card muted">Checking session...</div></div>`;
-  } else if (!state.user) {
-    body = renderAuthScreen();
-  } else if (state.tab === 'collection') {
-    body = renderCollectionTab();
-  } else if (state.tab === 'pick') {
-    body = renderPickTab();
-  } else if (state.tab === 'history') {
-    body = renderHistoryTab();
-  } else {
-    body = renderSettingsTab();
-  }
-
-  const showNav = isConfigured && state.user;
-  const errorBanner = state.dataError
-    ? `<div class="container" style="padding-bottom:0"><div class="warn-banner">${escapeHtml(state.dataError)}</div></div>`
-    : '';
+  if (!app) return;
 
   try {
+    let body = '';
+
+    if (!isConfigured) {
+      body = renderSetupCard();
+    } else if (state.authLoading) {
+      body = `<div class="container"><div class="card muted">Checking session...</div></div>`;
+    } else if (!state.user) {
+      body = renderAuthScreen();
+    } else if (state.tab === 'collection') {
+      body = renderCollectionTab();
+    } else if (state.tab === 'pick') {
+      body = renderPickTab();
+    } else if (state.tab === 'history') {
+      body = renderHistoryTab();
+    } else {
+      body = renderSettingsTab();
+    }
+
+    const showNav = isConfigured && state.user;
+    const errorBanner = state.dataError
+      ? `<div class="container" style="padding-bottom:0"><div class="warn-banner">${escapeHtml(state.dataError)}</div></div>`
+      : '';
+
     if (showNav) {
       app.innerHTML = `
         <div class="app-shell">
