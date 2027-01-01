@@ -10,6 +10,11 @@ import {
 import { scorePolishes, getCurrentSeason } from './lib/recommendations.js';
 import { uploadTwoSizePhoto } from './lib/storage.js';
 import { parseCSV, mapCsvRowsToPolishes } from './lib/csv.js';
+import {
+  polishMatchesHexColors,
+  minPolishColorDistance,
+  closestColorName
+} from './lib/colorMatcher.js';
 
 const THEME_MODES = ['system', 'light', 'dark', 'pastel'];
 const PASTEL_SUBS = ['soft', 'complementary', 'contrasting'];
@@ -296,34 +301,63 @@ function renderAuthScreen() {
   `;
 }
 
-const WHEEL_COLORS = [
-  { name: 'Red', hex: '#e03131' },
-  { name: 'Coral', hex: '#ff6b6b' },
-  { name: 'Orange', hex: '#f76707' },
-  { name: 'Yellow', hex: '#fcc419' },
-  { name: 'Green', hex: '#2f9e44' },
-  { name: 'Teal', hex: '#0ca678' },
-  { name: 'Blue', hex: '#1c7ed6' },
-  { name: 'Purple', hex: '#7950f2' },
-  { name: 'Berry', hex: '#ae3ec9' },
-  { name: 'Pink', hex: '#f06595' },
-  { name: 'Rose gold', hex: '#e6a59e' },
-  { name: 'Gold', hex: '#d4af37' }
-];
+function hslToHex(h, s, l) {
+  const s1 = s / 100;
+  const l1 = l / 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s1 * Math.min(l1, 1 - l1);
+  const f = (n) => l1 - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const toHex = (x) => Math.round(255 * x).toString(16).padStart(2, '0');
+  return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+}
+
+function buildHexPalette(radius = 6, hexR = 13) {
+  const cells = [];
+  const sqrt3 = Math.sqrt(3);
+  const maxDist = radius * sqrt3 * hexR;
+
+  for (let q = -radius; q <= radius; q++) {
+    const r1 = Math.max(-radius, -q - radius);
+    const r2 = Math.min(radius, -q + radius);
+    for (let r = r1; r <= r2; r++) {
+      // Pointy-top axial to pixel coordinates
+      const x = hexR * sqrt3 * (q + r / 2);
+      const y = hexR * 1.5 * r;
+      const dist = Math.hypot(x, y);
+      const norm = Math.min(1, dist / maxDist);
+
+      let hex = '#ffffff';
+      if (q !== 0 || r !== 0) {
+        // Angle mapped so top is blue/navy, right is purple/magenta, bottom is red/orange/yellow, left is green/teal
+        const deg = (Math.atan2(y, x) * 180) / Math.PI;
+        const hue = (deg + 330 + 360) % 360;
+        const sat = Math.round(35 + norm * 65);
+        const light = Math.round(94 - norm * 62);
+        hex = hslToHex(hue, sat, light);
+      }
+
+      const pts = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 180) * (60 * i - 30);
+        pts.push(`${(x + hexR * Math.cos(a)).toFixed(1)},${(y + hexR * Math.sin(a)).toFixed(1)}`);
+      }
+      cells.push({ q, r, x, y, hex, points: pts.join(' ') });
+    }
+  }
+  return cells;
+}
+
+const HEX_CELLS = buildHexPalette(6, 13);
 
 const NEUTRAL_COLORS = [
-  { name: 'White', hex: '#f8f9fa' },
-  { name: 'Silver', hex: '#ced4da' },
-  { name: 'Grey', hex: '#868e96' },
-  { name: 'Brown', hex: '#8d5524' },
-  { name: 'Nude', hex: '#e0c0a8' },
-  { name: 'Black', hex: '#212529' }
+  { name: 'White', hex: '#fafafa' },
+  { name: 'Silver', hex: '#c3cad4' },
+  { name: 'Grey', hex: '#828791' },
+  { name: 'Charcoal', hex: '#41444c' },
+  { name: 'Black', hex: '#18181e' },
+  { name: 'Nude', hex: '#dab69b' },
+  { name: 'Brown', hex: '#824b28' }
 ];
-
-function polishMatchesColor(polish, selectedName) {
-  const target = selectedName.toLowerCase();
-  return (polish.colors || []).some((c) => String(c).toLowerCase().includes(target));
-}
 
 function getActiveFilterCount() {
   let n = 0;
@@ -338,49 +372,45 @@ function getActiveFilterCount() {
 }
 
 function renderColorWheel() {
-  const count = WHEEL_COLORS.length;
+  const selected = state.selectedColors;
+  const maxSelected = selected.length >= 3;
+  // Render unselected cells first, selected cells last so their white+black border stays on top
+  const ordered = [
+    ...HEX_CELLS.filter((c) => !selected.includes(c.hex)),
+    ...HEX_CELLS.filter((c) => selected.includes(c.hex))
+  ];
+
   return `
     <div class="card color-wheel-card">
       <div class="filter-group-header">
-        <strong>Color Wheel <span class="muted">(${state.selectedColors.length}/3 selected)</span></strong>
-        ${
-          state.selectedColors.length
-            ? `<button class="btn-link" id="clearColorsBtn" type="button">Clear</button>`
-            : ''
-        }
+        <strong>Color Picker <span class="muted">(${selected.length}/3 selected — matches approximate tags)</span></strong>
+        ${selected.length ? `<button class="btn-link" id="clearColorsBtn" type="button">Clear</button>` : ''}
       </div>
-      <div class="color-wheel-wrap">
-        <div class="color-wheel" role="group" aria-label="Color wheel picker">
-          <div class="color-wheel-center">
-            ${
-              state.selectedColors.length
-                ? state.selectedColors.map((c) => `<span class="wheel-dot-mini" title="${escapeHtml(c)}" style="background:${escapeHtml([...WHEEL_COLORS, ...NEUTRAL_COLORS].find((x) => x.name === c)?.hex || '#888')}"></span>`).join('')
-                : `<span class="muted" style="font-size:0.7rem">Pick<br>up to 3</span>`
-            }
-          </div>
-          ${WHEEL_COLORS.map((c, idx) => {
-            const angle = (idx / count) * 360 - 90;
-            const active = state.selectedColors.includes(c.name);
-            const disabled = !active && state.selectedColors.length >= 3;
-            return `<button
-              class="wheel-swatch ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}"
-              data-wheel-color="${escapeHtml(c.name)}"
-              type="button"
-              title="${escapeHtml(c.name)}"
-              aria-label="${escapeHtml(c.name)}"
-              style="--angle:${angle}deg;background:${c.hex}"
-            ></button>`;
-          }).join('')}
-        </div>
+      <div class="hex-picker-layout">
+        <svg class="hex-picker-svg" viewBox="-165 -150 330 300" role="group" aria-label="Hexagon color picker">
+          ${ordered
+            .map((c) => {
+              const active = selected.includes(c.hex);
+              const disabled = !active && maxSelected;
+              const name = closestColorName(c.hex);
+              return `<polygon
+                class="hex-cell ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}"
+                points="${c.points}"
+                fill="${c.hex}"
+                data-wheel-color="${c.hex}"
+              ><title>${escapeHtml(`~${name} (${c.hex})`)}</title></polygon>`;
+            })
+            .join('')}
+        </svg>
         <div class="neutral-swatches">
           <div class="muted" style="font-size:0.75rem;margin-bottom:6px">Neutrals &amp; Metals</div>
           <div class="neutral-grid">
             ${NEUTRAL_COLORS.map((c) => {
-              const active = state.selectedColors.includes(c.name);
-              const disabled = !active && state.selectedColors.length >= 3;
+              const active = selected.includes(c.hex);
+              const disabled = !active && maxSelected;
               return `<button
                 class="neutral-chip ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}"
-                data-wheel-color="${escapeHtml(c.name)}"
+                data-wheel-color="${c.hex}"
                 type="button"
               >
                 <span class="neutral-dot" style="background:${c.hex}"></span>${escapeHtml(c.name)}
@@ -388,15 +418,18 @@ function renderColorWheel() {
             }).join('')}
           </div>
           ${
-            state.selectedColors.length
+            selected.length
               ? `<div class="selected-colors-row">
-                  ${state.selectedColors
-                    .map(
-                      (c) => `<button class="chip active" data-wheel-color="${escapeHtml(c)}" type="button">${escapeHtml(c)} ×</button>`
-                    )
+                  ${selected
+                    .map((hex) => {
+                      const label = closestColorName(hex);
+                      return `<button class="neutral-chip active" data-wheel-color="${hex}" type="button">
+                        <span class="neutral-dot" style="background:${hex}"></span>~${escapeHtml(label)} ×
+                      </button>`;
+                    })
                     .join('')}
                 </div>`
-              : ''
+              : `<p class="muted" style="margin:10px 0 0;font-size:0.8rem">Tap up to 3 hexagons to filter polishes with similar color tags.</p>`
           }
         </div>
       </div>
@@ -412,7 +445,7 @@ function renderCollectionTab() {
     if (state.ratedOnly && (p.rating === null || p.rating === undefined)) return false;
     if (state.statusFilter && p.status !== state.statusFilter) return false;
     if (state.seasonFilter && !(p.seasons || []).includes(state.seasonFilter)) return false;
-    if (state.selectedColors.length > 0 && !state.selectedColors.some((c) => polishMatchesColor(p, c))) {
+    if (state.selectedColors.length > 0 && !polishMatchesHexColors(p, state.selectedColors)) {
       return false;
     }
     if (state.search) {
@@ -433,6 +466,9 @@ function renderCollectionTab() {
       const ad = a.last_worn_at || '0000-01-01';
       const bd = b.last_worn_at || '0000-01-01';
       return ad.localeCompare(bd);
+    }
+    if (state.sortBy === 'recent' && state.selectedColors.length > 0) {
+      return minPolishColorDistance(a, state.selectedColors) - minPolishColorDistance(b, state.selectedColors);
     }
     return 0; // 'recent' keeps API order
   });
