@@ -76,18 +76,56 @@ body {
   position: sticky;
   top: 0;
   z-index: 20;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 12px 16px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
 }
 
 .topbar h1 {
   margin: 0;
   font-size: 1.15rem;
   font-weight: 700;
+  white-space: nowrap;
+}
+
+.top-nav {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.top-nav-item {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.top-nav-item:hover {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.top-nav-item.active {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 .theme-btn {
