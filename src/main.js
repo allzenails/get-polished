@@ -159,11 +159,11 @@ const TAB_TITLES = {
 };
 
 function renderBrandMark() {
-  return `<span class="brand-mark" aria-hidden="true">💅</span>`;
+  return `<span class="brand-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="5.5" rx="1.5" /><path d="M10.5 8h3l1 2.5h-5l1-2.5z" /><path d="M6.5 13.5a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3V19a2.5 2.5 0 0 1-2.5 2.5h-6A2.5 2.5 0 0 1 6.5 19v-5.5z" /><path d="M9.5 15.5h5" /></svg></span>`;
 }
 
 function renderBrandTitle() {
-  return `<span class="brand-title"><span class="brand-get">Get</span> <em class="brand-polished">Polished</em><span class="brand-bang">!</span></span>`;
+  return `<span class="brand-title"><span class="brand-get">Get</span> <em class="brand-polished">Polished</em></span>`;
 }
 
 function renderTopbar(showNav = false) {
@@ -681,7 +681,7 @@ function renderPickTab() {
 
       ${
         picks.length === 0
-          ? `<div class="card muted">No matching owned polishes yet. Add some polishes in Collection!</div>`
+          ? `<div class="card muted empty-state">No matching owned polishes yet. Add some polishes in Collection!</div>`
           : picks
               .map(
                 ({ polish, score, reasons }) => `
@@ -745,7 +745,7 @@ function renderHistoryTab() {
             ${state.wearItems
               .map(
                 (item, idx) => `
-              <div style="display:grid;grid-template-columns:1.5fr 1fr 0.6fr auto;gap:6px;margin-bottom:6px">
+              <div class="wear-item-row">
                 <select data-wear-idx="${idx}" data-wear-field="polish_id" required>
                   <option value="">Select polish...</option>
                   ${state.polishes
@@ -800,7 +800,7 @@ function renderHistoryTab() {
 
       ${
         state.wearLogs.length === 0
-          ? `<div class="card muted">No manicures logged yet. Tap <strong>+ Log Manicure</strong> above to record your first combo!</div>`
+          ? `<div class="card muted empty-state">No manicures logged yet. Tap <strong>+ Log Manicure</strong> above to record your first combo!</div>`
           : state.wearLogs
               .map((log) => {
                 const combos = (log.wear_log_polishes || [])
@@ -1035,7 +1035,7 @@ function renderPolishDetailModal() {
 
         <div class="detail-meta-footer">
           <span class="muted">Worn <strong>${p.wear_count || 0}</strong> time(s) · Last worn: <strong>${escapeHtml(p.last_worn_at || 'Never')}</strong></span>
-          <button class="btn" id="deletePolishBtn" type="button" style="color:#c0392b;border-color:rgba(192,57,43,0.35)">Delete</button>
+          <button class="btn btn-danger" id="deletePolishBtn" type="button">Delete</button>
         </div>
       </div>
     </div>
