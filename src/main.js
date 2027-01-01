@@ -614,7 +614,20 @@ function render() {
   }
 
   const showNav = isConfigured && state.user;
-  app.innerHTML = `${renderTopbar(showNav)}${body}${showNav ? renderBottomNav() : ''}`;
+  if (showNav) {
+    app.innerHTML = `
+      <div class="app-shell">
+        ${renderSidebar()}
+        <div class="app-main">
+          ${renderTopbar(true)}
+          <main class="app-content">${body}</main>
+        </div>
+      </div>
+      ${renderMobileDrawer()}
+    `;
+  } else {
+    app.innerHTML = `${renderTopbar(false)}${body}`;
+  }
   bindEvents();
 }
 
