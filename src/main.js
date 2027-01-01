@@ -8,16 +8,31 @@ import {
   DEFAULT_MOODS
 } from './lib/constants.js';
 import { scorePolishes, getCurrentSeason } from './lib/recommendations.js';
+import { uploadTwoSizePhoto } from './lib/storage.js';
+import { parseCSV, mapCsvRowsToPolishes } from './lib/csv.js';
 
 const THEME_MODES = ['system', 'light', 'dark', 'pastel'];
 const PASTEL_SUBS = ['soft', 'complementary', 'contrasting'];
+const WEAR_ROLES = [
+  { value: 'full_hand', label: 'Full hand' },
+  { value: 'base', label: 'Base' },
+  { value: 'accent', label: 'Accent' },
+  { value: 'topper', label: 'Topper' },
+  { value: 'top_coat', label: 'Top coat' }
+];
 
 const state = {
   tab: 'collection',
   theme: localStorage.getItem('gp_theme') || 'system',
   pastel: localStorage.getItem('gp_pastel') || 'soft',
   user: null,
+  authLoading: isConfigured,
+  authMode: 'signin', // 'signin' | 'signup'
+  authMessage: '',
+  authError: '',
+  loadingData: false,
   polishes: [],
+  wearLogs: [],
   customTags: [],
   search: '',
   danOnly: false,
@@ -27,8 +42,23 @@ const state = {
   recDanOnly: false,
   recUnwornOnly: false,
   showAddForm: false,
-  lastBrand: ''
+  lastBrand: '',
+  savingPolish: false,
+  showWearForm: false,
+  wearItems: [{ polish_id: '', role: 'full_hand', coats: '2' }],
+  savingWear: false,
+  wearMessage: '',
+  csvStatus: '',
+  importingCsv: false
 };
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function applyTheme() {
   const root = document.documentElement;
@@ -50,6 +80,31 @@ function cycleTheme() {
   localStorage.setItem('gp_theme', state.theme);
   applyTheme();
   render();
+}
+
+async function loadUserData() {
+  if (!supabase || !state.user) return;
+  state.loadingData = true;
+  render();
+
+  try {
+    const [polishesRes, logsRes, tagsRes] = await Promise.all([
+      supabase.from('polishes').select('*').order('created_at', { ascending: false }),
+      supabase
+        .from('wear_logs')
+        .select('*, wear_log_polishes(id, polish_id, role, coats)')
+        .order('worn_date', { ascending: false })
+        .limit(100),
+      supabase.from('custom_tags').select('*').order('label', { ascending: true })
+    ]);
+
+    if (!polishesRes.error && polishesRes.data) state.polishes = polishesRes.data;
+    if (!logsRes.error && logsRes.data) state.wearLogs = logsRes.data;
+    if (!tagsRes.error && tagsRes.data) state.customTags = tagsRes.data;
+  } finally {
+    state.loadingData = false;
+    render();
+  }
 }
 
 function renderTopbar() {
@@ -103,10 +158,42 @@ function renderSetupCard() {
         <p class="muted">
           This app is ready to run, and your schema is in <code>supabase/schema.sql</code>.
           Create a free Supabase project (no credit card required), run the SQL script,
-          then copy <code>.env.example</code> to <code>.env</code> with your public URL and anon key.
+          then copy <code>.env.example</code> to <code>.env</code> with your public URL and publishable/anon key.
         </p>
         <p class="muted">
           Once configured, reload the page to sign in and start organizing your 500+ polishes.
+        </p>
+      </div>
+    </div>
+  `;
+}
+
+function renderAuthScreen() {
+  const isSignup = state.authMode === 'signup';
+  return `
+    <div class="container" style="max-width:420px;margin-top:24px">
+      <div class="card">
+        <h2 style="margin-top:0">${isSignup ? 'Create owner account' : 'Sign in to Get Polished'}</h2>
+        <p class="muted">Your nail polish collection is private and protected by Supabase Row Level Security.</p>
+        ${state.authError ? `<div class="warn-banner">${escapeHtml(state.authError)}</div>` : ''}
+        ${state.authMessage ? `<div class="card" style="background:var(--surface-alt);margin-bottom:12px">${escapeHtml(state.authMessage)}</div>` : ''}
+        <form id="authForm">
+          <div class="field">
+            <label>Email</label>
+            <input name="email" type="email" required autocomplete="email" placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label>Password</label>
+            <input name="password" type="password" required minlength="6" autocomplete="${isSignup ? 'new-password' : 'current-password'}" placeholder="At least 6 characters" />
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" type="submit" style="flex:1">${isSignup ? 'Create account' : 'Sign in'}</button>
+          </div>
+        </form>
+        <p class="muted" style="margin-bottom:0;margin-top:12px;text-align:center">
+          <button class="btn" id="toggleAuthMode" type="button" style="border:none;background:transparent;color:var(--accent);padding:4px">
+            ${isSignup ? 'Already have an account? Sign in' : 'First time here? Create account'}
+          </button>
         </p>
       </div>
     </div>
@@ -129,7 +216,7 @@ function renderCollectionTab() {
 
   return `
     <div class="container">
-      <input id="searchInput" class="search-input" type="search" placeholder="Search name, brand, notes..." value="${state.search}" />
+      <input id="searchInput" class="search-input" type="search" placeholder="Search name, brand, notes..." value="${escapeHtml(state.search)}" />
       <div class="chips">
         <button class="chip ${state.danOnly ? 'active' : ''}" id="danChip" type="button">Dan Color</button>
         ${SEASONS.map(
@@ -145,8 +232,12 @@ function renderCollectionTab() {
           <h3 style="margin-top:0">Add Polish</h3>
           <div id="dupWarning"></div>
           <div class="field">
+            <label>Photo (auto-compressed to 2 WebP sizes)</label>
+            <input type="file" name="photo" id="addPhoto" accept="image/*" />
+          </div>
+          <div class="field">
             <label>Brand</label>
-            <input name="brand" id="addBrand" value="${state.lastBrand}" placeholder="e.g., ILNP, Mooncat" />
+            <input name="brand" id="addBrand" value="${escapeHtml(state.lastBrand)}" placeholder="e.g., ILNP, Mooncat" />
           </div>
           <div class="field">
             <label>Name *</label>
@@ -167,11 +258,17 @@ function renderCollectionTab() {
             </select>
           </div>
           <div class="field">
+            <label>Seasons (comma-separated)</label>
+            <input name="seasons" placeholder="${SEASONS.join(', ')}" />
+          </div>
+          <div class="field">
             <label><input type="checkbox" name="is_dan_color" style="width:auto" /> Dan Color</label>
           </div>
           <div class="btn-row">
-            <button class="btn btn-primary" type="submit" data-mode="close">Save</button>
-            <button class="btn" type="submit" data-mode="another">Save & Add Another</button>
+            <button class="btn btn-primary" type="submit" data-mode="close" ${state.savingPolish ? 'disabled' : ''}>
+              ${state.savingPolish ? 'Saving...' : 'Save'}
+            </button>
+            <button class="btn" type="submit" data-mode="another" ${state.savingPolish ? 'disabled' : ''}>Save & Add Another</button>
             <button class="btn" type="button" id="cancelAdd">Cancel</button>
           </div>
         </form>
@@ -179,7 +276,7 @@ function renderCollectionTab() {
           : ''
       }
 
-      <p class="muted">${filtered.length} polish(es) shown</p>
+      <p class="muted">${state.loadingData ? 'Loading collection...' : `${filtered.length} polish(es) shown`}</p>
       <div class="grid">
         ${shown
           .map(
@@ -187,12 +284,12 @@ function renderCollectionTab() {
           <div class="tile">
             ${
               p.cover_thumb_url
-                ? `<img class="tile-img" src="${p.cover_thumb_url}" alt="${p.name}" loading="lazy" />`
+                ? `<img class="tile-img" src="${escapeHtml(p.cover_thumb_url)}" alt="${escapeHtml(p.name)}" loading="lazy" />`
                 : `<div class="tile-img">No photo</div>`
             }
             <div class="tile-meta">
-              <div class="tile-name">${p.name}</div>
-              <div class="tile-brand">${p.brand || '—'}</div>
+              <div class="tile-name">${escapeHtml(p.name)}</div>
+              <div class="tile-brand">${escapeHtml(p.brand || '—')}</div>
             </div>
           </div>`
           )
@@ -238,11 +335,11 @@ function renderPickTab() {
                 ({ polish, score, reasons }) => `
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <strong>${polish.name}</strong>
+              <strong>${escapeHtml(polish.name)}</strong>
               <span class="muted">Score: ${score}</span>
             </div>
-            <div class="muted">${polish.brand || 'Unknown brand'}</div>
-            <div style="margin-top:6px;font-size:0.86rem">${reasons.join(' • ')}</div>
+            <div class="muted">${escapeHtml(polish.brand || 'Unknown brand')}</div>
+            <div style="margin-top:6px;font-size:0.86rem">${escapeHtml(reasons.join(' • '))}</div>
           </div>`
               )
               .join('')
@@ -255,6 +352,13 @@ function renderHistoryTab() {
   const totalOwned = state.polishes.filter((p) => p.status === 'owned').length;
   const unworn = state.polishes.filter((p) => p.status === 'owned' && !p.last_worn_at).length;
   const danCount = state.polishes.filter((p) => p.is_dan_color).length;
+  const today = new Date().toISOString().slice(0, 10);
+  const polishById = new Map(state.polishes.map((p) => [p.id, p]));
+
+  const maniWithDan = state.wearLogs.filter((log) =>
+    (log.wear_log_polishes || []).some((wp) => polishById.get(wp.polish_id)?.is_dan_color)
+  ).length;
+  const danPct = state.wearLogs.length ? Math.round((maniWithDan / state.wearLogs.length) * 100) : 0;
 
   return `
     <div class="container">
@@ -262,11 +366,117 @@ function renderHistoryTab() {
         <div class="stat"><div class="stat-value">${totalOwned}</div><div class="stat-label">Owned polishes</div></div>
         <div class="stat"><div class="stat-value">${unworn}</div><div class="stat-label">Unworn gems</div></div>
         <div class="stat"><div class="stat-value">${danCount}</div><div class="stat-label">Dan colors</div></div>
-        <div class="stat"><div class="stat-value">0</div><div class="stat-label">Manis logged</div></div>
+        <div class="stat"><div class="stat-value">${state.wearLogs.length}</div><div class="stat-label">Manis logged (${danPct}% Dan)</div></div>
       </div>
-      <div class="card muted">
-        Multi-polish manicure logging (base, accent, topper, top coat) will appear here once connected to Supabase.
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 style="margin:0">Wear History</h3>
+          <button class="btn btn-primary" id="toggleWearForm" type="button">
+            ${state.showWearForm ? 'Close' : '+ Log Manicure'}
+          </button>
+        </div>
+        ${state.wearMessage ? `<p class="muted" style="margin-bottom:0">${escapeHtml(state.wearMessage)}</p>` : ''}
       </div>
+
+      ${
+        state.showWearForm
+          ? `
+        <form class="card" id="wearLogForm">
+          <h3 style="margin-top:0">Log a Manicure</h3>
+          <div class="field">
+            <label>Date worn</label>
+            <input type="date" name="worn_date" value="${today}" required />
+          </div>
+          <div class="field">
+            <label>Polishes used (add 1 or more)</label>
+            ${state.wearItems
+              .map(
+                (item, idx) => `
+              <div style="display:grid;grid-template-columns:1.5fr 1fr 0.6fr auto;gap:6px;margin-bottom:6px">
+                <select data-wear-idx="${idx}" data-wear-field="polish_id" required>
+                  <option value="">Select polish...</option>
+                  ${state.polishes
+                    .map(
+                      (p) =>
+                        `<option value="${p.id}" ${item.polish_id === p.id ? 'selected' : ''}>${escapeHtml(p.brand ? `${p.brand} — ${p.name}` : p.name)}</option>`
+                    )
+                    .join('')}
+                </select>
+                <select data-wear-idx="${idx}" data-wear-field="role">
+                  ${WEAR_ROLES.map(
+                    (r) => `<option value="${r.value}" ${item.role === r.value ? 'selected' : ''}>${r.label}</option>`
+                  ).join('')}
+                </select>
+                <input type="number" min="1" max="10" placeholder="Coats" value="${escapeHtml(item.coats)}" data-wear-idx="${idx}" data-wear-field="coats" />
+                ${
+                  state.wearItems.length > 1
+                    ? `<button class="btn" type="button" data-remove-wear="${idx}" style="padding:6px 10px">×</button>`
+                    : `<span></span>`
+                }
+              </div>`
+              )
+              .join('')}
+            <button class="btn" id="addWearItemBtn" type="button">+ Add another polish</button>
+          </div>
+          <div class="field">
+            <label>Rating (1–5, optional)</label>
+            <select name="rating">
+              <option value="">No rating</option>
+              <option value="5">5 — Loved it</option>
+              <option value="4">4 — Great</option>
+              <option value="3">3 — Good</option>
+              <option value="2">2 — Meh</option>
+              <option value="1">1 — Skip next time</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Mani selfie (optional, auto-compressed to WebP)</label>
+            <input type="file" name="photo" accept="image/*" />
+          </div>
+          <div class="field">
+            <label>Notes</label>
+            <textarea name="notes" rows="2" placeholder="e.g., lasted 6 days, magnetized velvet style"></textarea>
+          </div>
+          <button class="btn btn-primary" type="submit" ${state.savingWear ? 'disabled' : ''}>
+            ${state.savingWear ? 'Saving...' : 'Save Manicure'}
+          </button>
+        </form>
+      `
+          : ''
+      }
+
+      ${
+        state.wearLogs.length === 0
+          ? `<div class="card muted">No manicures logged yet. Tap <strong>+ Log Manicure</strong> above to record your first combo!</div>`
+          : state.wearLogs
+              .map((log) => {
+                const combos = (log.wear_log_polishes || [])
+                  .map((wp) => {
+                    const p = polishById.get(wp.polish_id);
+                    const name = p ? (p.brand ? `${p.brand} — ${p.name}` : p.name) : 'Polish';
+                    const roleLabel = WEAR_ROLES.find((r) => r.value === wp.role)?.label || wp.role;
+                    const coats = wp.coats ? ` (${wp.coats}c)` : '';
+                    return `<li><strong>${escapeHtml(name)}</strong> · ${escapeHtml(roleLabel)}${escapeHtml(coats)}</li>`;
+                  })
+                  .join('');
+                return `
+                  <div class="card">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <strong>${escapeHtml(log.worn_date)}</strong>
+                      ${log.rating ? `<span class="muted">${'★'.repeat(log.rating)}</span>` : ''}
+                    </div>
+                    ${
+                      log.photo_thumb_url
+                        ? `<img src="${escapeHtml(log.photo_thumb_url)}" alt="Manicure photo" loading="lazy" style="width:96px;height:96px;object-fit:cover;border-radius:10px;margin-top:8px" />`
+                        : ''
+                    }
+                    <ul style="margin:8px 0 0;padding-left:18px;font-size:0.9rem">${combos}</ul>
+                    ${log.notes ? `<p class="muted" style="margin:6px 0 0">${escapeHtml(log.notes)}</p>` : ''}
+                  </div>`;
+              })
+              .join('')
+      }
     </div>
   `;
 }
@@ -298,9 +508,26 @@ function renderSettingsTab() {
       </div>
 
       <div class="card">
+        <h3 style="margin-top:0">Import from CSV</h3>
+        <p class="muted">
+          Upload a spreadsheet exported as <code>.csv</code>. Expected columns (any order, optional except <code>name</code>):
+          <code>name, brand, colors, types, glitter_size, is_dan_color, seasons, holidays, moods, status, notes</code>.
+          Duplicates matching the same brand + name are automatically skipped.
+        </p>
+        <input type="file" id="csvFileInput" accept=".csv,text/csv" ${state.importingCsv ? 'disabled' : ''} />
+        ${state.csvStatus ? `<p class="muted" style="margin-bottom:0;margin-top:8px">${escapeHtml(state.csvStatus)}</p>` : ''}
+      </div>
+
+      <div class="card">
         <h3 style="margin-top:0">Custom Tags & Holidays</h3>
         <p class="muted">Default moods available: ${DEFAULT_MOODS.join(', ')}.</p>
-        <p class="muted">Custom tag management & CSV import connect to your Supabase <code>custom_tags</code> table.</p>
+        <p class="muted">${state.customTags.length} custom tag(s) saved in Supabase.</p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Account</h3>
+        <p class="muted">Signed in as <strong>${escapeHtml(state.user?.email || '')}</strong></p>
+        <button class="btn" id="signOutBtn" type="button">Sign out</button>
       </div>
     </div>
   `;
@@ -312,6 +539,10 @@ function render() {
 
   if (!isConfigured) {
     body = renderSetupCard();
+  } else if (state.authLoading) {
+    body = `<div class="container"><div class="card muted">Checking session...</div></div>`;
+  } else if (!state.user) {
+    body = renderAuthScreen();
   } else if (state.tab === 'collection') {
     body = renderCollectionTab();
   } else if (state.tab === 'pick') {
@@ -322,13 +553,49 @@ function render() {
     body = renderSettingsTab();
   }
 
-  app.innerHTML = `${renderTopbar()}${body}${renderBottomNav()}`;
+  const showNav = isConfigured && state.user;
+  app.innerHTML = `${renderTopbar()}${body}${showNav ? renderBottomNav() : ''}`;
   bindEvents();
 }
 
 function bindEvents() {
   document.getElementById('themeBtn')?.addEventListener('click', cycleTheme);
 
+  // Auth events
+  document.getElementById('toggleAuthMode')?.addEventListener('click', () => {
+    state.authMode = state.authMode === 'signin' ? 'signup' : 'signin';
+    state.authError = '';
+    state.authMessage = '';
+    render();
+  });
+
+  document.getElementById('authForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = new FormData(e.target);
+    const email = String(data.get('email') || '').trim();
+    const password = String(data.get('password') || '');
+    state.authError = '';
+    state.authMessage = '';
+
+    if (state.authMode === 'signup') {
+      const { data: res, error } = await supabase.auth.signUp({ email, password });
+      if (error) {
+        state.authError = error.message;
+      } else if (!res.session) {
+        state.authMessage = 'Account created! Check your email to confirm, then sign in.';
+      }
+    } else {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) state.authError = error.message;
+    }
+    render();
+  });
+
+  document.getElementById('signOutBtn')?.addEventListener('click', async () => {
+    await supabase.auth.signOut();
+  });
+
+  // Navigation & Theme
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.tab = btn.dataset.tab;
@@ -354,6 +621,7 @@ function bindEvents() {
     });
   });
 
+  // Collection filters
   document.getElementById('searchInput')?.addEventListener('input', (e) => {
     state.search = e.target.value;
     state.page = 1;
@@ -380,6 +648,7 @@ function bindEvents() {
     render();
   });
 
+  // Add Polish form
   document.getElementById('fabAdd')?.addEventListener('click', () => {
     state.showAddForm = !state.showAddForm;
     render();
@@ -398,7 +667,7 @@ function bindEvents() {
     const dups = findDuplicates(brand, name);
     dupEl.innerHTML =
       dups.length > 0
-        ? `<div class="warn-banner">Possible duplicate found: ${dups.map((d) => `${d.brand} ${d.name}`).join(', ')}</div>`
+        ? `<div class="warn-banner">Possible duplicate found: ${dups.map((d) => escapeHtml(`${d.brand} ${d.name}`)).join(', ')}</div>`
         : '';
   };
 
@@ -407,37 +676,70 @@ function bindEvents() {
 
   document.getElementById('addPolishForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (state.savingPolish) return;
     const form = e.target;
     const mode = e.submitter?.dataset?.mode || 'close';
     const data = new FormData(form);
     const brand = String(data.get('brand') || '').trim();
     const name = String(data.get('name') || '').trim();
-    if (!name) return;
+    if (!name || !supabase || !state.user) return;
 
+    state.savingPolish = true;
     state.lastBrand = brand;
-    const newPolish = {
-      id: crypto.randomUUID(),
-      name,
-      brand,
-      colors: String(data.get('colors') || '').split(',').map((s) => s.trim()).filter(Boolean),
-      types: String(data.get('types') || '').split(',').map((s) => s.trim()).filter(Boolean),
-      glitter_size: String(data.get('glitter_size') || 'none'),
-      is_dan_color: Boolean(data.get('is_dan_color')),
-      status: 'owned',
-      seasons: [],
-      holidays: [],
-      moods: [],
-      last_worn_at: null
-    };
-
-    if (supabase && state.user) {
-      await supabase.from('polishes').insert({ ...newPolish, owner_id: state.user.id });
-    }
-    state.polishes.unshift(newPolish);
-    state.showAddForm = mode === 'another';
     render();
+
+    try {
+      const photoFile = data.get('photo');
+      let uploaded = null;
+      if (photoFile instanceof File && photoFile.size > 0) {
+        uploaded = await uploadTwoSizePhoto(supabase, state.user.id, photoFile, 'polishes');
+      }
+
+      const newPolish = {
+        id: crypto.randomUUID(),
+        owner_id: state.user.id,
+        name,
+        brand,
+        colors: String(data.get('colors') || '').split(',').map((s) => s.trim()).filter(Boolean),
+        types: String(data.get('types') || '').split(',').map((s) => s.trim()).filter(Boolean),
+        glitter_size: String(data.get('glitter_size') || 'none'),
+        is_dan_color: Boolean(data.get('is_dan_color')),
+        status: 'owned',
+        seasons: String(data.get('seasons') || '').split(',').map((s) => s.trim()).filter(Boolean),
+        holidays: [],
+        moods: [],
+        cover_thumb_url: uploaded?.thumbUrl || null,
+        cover_photo_url: uploaded?.fullUrl || null,
+        last_worn_at: null,
+        wear_count: 0
+      };
+
+      const { error } = await supabase.from('polishes').insert(newPolish);
+      if (error) throw error;
+
+      if (uploaded) {
+        await supabase.from('polish_photos').insert({
+          owner_id: state.user.id,
+          polish_id: newPolish.id,
+          thumb_path: uploaded.thumbPath,
+          thumb_url: uploaded.thumbUrl,
+          full_path: uploaded.fullPath,
+          full_url: uploaded.fullUrl,
+          is_cover: true
+        });
+      }
+
+      state.polishes.unshift(newPolish);
+      state.showAddForm = mode === 'another';
+    } catch (err) {
+      alert(`Could not save polish: ${err.message || err}`);
+    } finally {
+      state.savingPolish = false;
+      render();
+    }
   });
 
+  // Pick for Me filters
   document.getElementById('recDanChip')?.addEventListener('click', () => {
     state.recDanOnly = !state.recDanOnly;
     render();
@@ -447,7 +749,173 @@ function bindEvents() {
     state.recUnwornOnly = !state.recUnwornOnly;
     render();
   });
+
+  // Multi-polish Wear Log events
+  document.getElementById('toggleWearForm')?.addEventListener('click', () => {
+    state.showWearForm = !state.showWearForm;
+    state.wearMessage = '';
+    render();
+  });
+
+  document.getElementById('addWearItemBtn')?.addEventListener('click', () => {
+    state.wearItems.push({ polish_id: '', role: 'topper', coats: '1' });
+    render();
+  });
+
+  document.querySelectorAll('[data-remove-wear]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.removeWear);
+      state.wearItems.splice(idx, 1);
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-wear-field]').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const idx = Number(e.target.dataset.wearIdx);
+      const field = e.target.dataset.wearField;
+      state.wearItems[idx][field] = e.target.value;
+    });
+  });
+
+  document.getElementById('wearLogForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (state.savingWear || !supabase || !state.user) return;
+    const validItems = state.wearItems.filter((item) => item.polish_id);
+    if (validItems.length === 0) {
+      state.wearMessage = 'Please choose at least one polish.';
+      render();
+      return;
+    }
+
+    const data = new FormData(e.target);
+    const worn_date = String(data.get('worn_date') || new Date().toISOString().slice(0, 10));
+    const ratingVal = data.get('rating');
+    const rating = ratingVal ? Number(ratingVal) : null;
+    const notes = String(data.get('notes') || '').trim();
+    const photoFile = data.get('photo');
+
+    state.savingWear = true;
+    state.wearMessage = '';
+    render();
+
+    try {
+      let uploaded = null;
+      if (photoFile instanceof File && photoFile.size > 0) {
+        uploaded = await uploadTwoSizePhoto(supabase, state.user.id, photoFile, 'manis');
+      }
+
+      const logRow = {
+        id: crypto.randomUUID(),
+        owner_id: state.user.id,
+        worn_date,
+        rating,
+        notes,
+        photo_thumb_url: uploaded?.thumbUrl || null,
+        photo_full_url: uploaded?.fullUrl || null
+      };
+
+      const { error: logErr } = await supabase.from('wear_logs').insert(logRow);
+      if (logErr) throw logErr;
+
+      const joinRows = validItems.map((item) => ({
+        owner_id: state.user.id,
+        wear_log_id: logRow.id,
+        polish_id: item.polish_id,
+        role: item.role || 'full_hand',
+        coats: item.coats ? Number(item.coats) : null
+      }));
+
+      const { error: joinErr } = await supabase.from('wear_log_polishes').insert(joinRows);
+      if (joinErr) throw joinErr;
+
+      // Update last_worn_at and wear_count on each polish used
+      const uniquePolishIds = [...new Set(validItems.map((i) => i.polish_id))];
+      for (const pid of uniquePolishIds) {
+        const p = state.polishes.find((x) => x.id === pid);
+        if (!p) continue;
+        const nextCount = (p.wear_count || 0) + 1;
+        const nextDate = !p.last_worn_at || worn_date >= p.last_worn_at ? worn_date : p.last_worn_at;
+        await supabase
+          .from('polishes')
+          .update({ wear_count: nextCount, last_worn_at: nextDate })
+          .eq('id', pid);
+        p.wear_count = nextCount;
+        p.last_worn_at = nextDate;
+      }
+
+      state.wearLogs.unshift({ ...logRow, wear_log_polishes: joinRows });
+      state.wearItems = [{ polish_id: '', role: 'full_hand', coats: '2' }];
+      state.showWearForm = false;
+      state.wearMessage = 'Manicure saved!';
+    } catch (err) {
+      state.wearMessage = `Could not save manicure: ${err.message || err}`;
+    } finally {
+      state.savingWear = false;
+      render();
+    }
+  });
+
+  // CSV Import
+  document.getElementById('csvFileInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !supabase || !state.user) return;
+    state.importingCsv = true;
+    state.csvStatus = 'Reading CSV...';
+    render();
+
+    try {
+      const text = await file.text();
+      const rows = parseCSV(text);
+      const { toInsert, skippedDuplicates, skippedBlank } = mapCsvRowsToPolishes(
+        rows,
+        state.polishes,
+        state.user.id
+      );
+
+      if (toInsert.length === 0) {
+        state.csvStatus = `Nothing new to import (${skippedDuplicates} duplicate(s) skipped, ${skippedBlank} blank row(s)).`;
+      } else {
+        const { data, error } = await supabase.from('polishes').insert(toInsert).select('*');
+        if (error) throw error;
+        state.polishes = [...(data || []), ...state.polishes];
+        state.csvStatus = `Imported ${toInsert.length} polish(es)! Skipped ${skippedDuplicates} duplicate(s) and ${skippedBlank} blank row(s).`;
+      }
+    } catch (err) {
+      state.csvStatus = `Import failed: ${err.message || err}`;
+    } finally {
+      state.importingCsv = false;
+      render();
+    }
+  });
 }
 
+// Initialize app + Supabase auth listener
 applyTheme();
 render();
+
+if (isConfigured && supabase) {
+  supabase.auth.getSession().then(({ data: { session } }) => {
+    state.user = session?.user ?? null;
+    state.authLoading = false;
+    if (state.user) {
+      loadUserData();
+    } else {
+      render();
+    }
+  });
+
+  supabase.auth.onAuthStateChange((_event, session) => {
+    const prevId = state.user?.id;
+    state.user = session?.user ?? null;
+    state.authLoading = false;
+    if (state.user && state.user.id !== prevId) {
+      loadUserData();
+    } else if (!state.user) {
+      state.polishes = [];
+      state.wearLogs = [];
+      state.customTags = [];
+      render();
+    }
+  });
+}
