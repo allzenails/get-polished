@@ -1075,22 +1075,49 @@ function bindEvents() {
 
   document.getElementById('authForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const data = new FormData(e.target);
+    const form = e.target;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const data = new FormData(form);
     const email = String(data.get('email') || '').trim();
     const password = String(data.get('password') || '');
     state.authError = '';
     state.authMessage = '';
 
-    if (state.authMode === 'signup') {
-      const { data: res, error } = await supabase.auth.signUp({ email, password });
-      if (error) {
-        state.authError = error.message;
-      } else if (!res.session) {
-        state.authMessage = 'Account created! Check your email to confirm, then sign in.';
+    if (!supabase) {
+      state.authError = 'Supabase is not configured.';
+      render();
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = state.authMode === 'signup' ? 'Creating account...' : 'Signing in...';
+    }
+
+    try {
+      if (state.authMode === 'signup') {
+        const { data: res, error } = await supabase.auth.signUp({ email, password });
+        if (error) {
+          state.authError = error.message;
+        } else if (!res.session) {
+          state.authMessage = 'Account created! Check your email to confirm, then sign in.';
+        } else {
+          state.user = res.user;
+          await loadUserData();
+          return;
+        }
+      } else {
+        const { data: res, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) {
+          state.authError = error.message;
+        } else if (res?.user) {
+          state.user = res.user;
+          await loadUserData();
+          return;
+        }
       }
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) state.authError = error.message;
+    } catch (err) {
+      state.authError = err?.message || 'Sign in failed. Please try again.';
     }
     render();
   });
