@@ -107,12 +107,20 @@ async function loadUserData() {
   }
 }
 
+const THEME_ICONS = {
+  system: '◐',
+  light: '☀️',
+  dark: '🌙',
+  pastel: '🎨'
+};
+
 function renderTopbar() {
   const label = state.theme === 'pastel' ? `Pastel (${state.pastel})` : state.theme;
+  const icon = THEME_ICONS[state.theme] || '◐';
   return `
     <header class="topbar">
       <h1>Get Polished</h1>
-      <button class="theme-btn" id="themeBtn" type="button">Theme: ${label}</button>
+      <button class="theme-btn" id="themeBtn" type="button" title="Theme: ${label}" aria-label="Switch theme (currently ${label})" data-theme-icon="${state.theme}">${icon}</button>
     </header>
   `;
 }
@@ -492,19 +500,13 @@ function renderSettingsTab() {
               `<button class="chip ${state.theme === m ? 'active' : ''}" data-theme-set="${m}" type="button">${m}</button>`
           ).join('')}
         </div>
-        ${
-          state.theme === 'pastel'
-            ? `
-          <div class="muted" style="margin-bottom:6px">Pastel sub-palette:</div>
-          <div class="btn-row">
-            ${PASTEL_SUBS.map(
-              (sub) =>
-                `<button class="chip ${state.pastel === sub ? 'active' : ''}" data-pastel-set="${sub}" type="button">${sub}</button>`
-            ).join('')}
-          </div>
-        `
-            : ''
-        }
+        <div class="muted" style="margin-bottom:6px">Pastel sub-palette:</div>
+        <div class="btn-row">
+          ${PASTEL_SUBS.map(
+            (sub) =>
+              `<button class="chip ${state.theme === 'pastel' && state.pastel === sub ? 'active' : ''}" data-pastel-set="${sub}" type="button">${sub}</button>`
+          ).join('')}
+        </div>
       </div>
 
       <div class="card">
@@ -614,7 +616,9 @@ function bindEvents() {
 
   document.querySelectorAll('[data-pastel-set]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      state.theme = 'pastel';
       state.pastel = btn.dataset.pastelSet;
+      localStorage.setItem('gp_theme', state.theme);
       localStorage.setItem('gp_pastel', state.pastel);
       applyTheme();
       render();
