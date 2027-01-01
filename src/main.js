@@ -1094,9 +1094,15 @@ function bindEvents() {
       submitBtn.textContent = state.authMode === 'signup' ? 'Creating account...' : 'Signing in...';
     }
 
+    const withTimeout = (promise, ms = 8000) =>
+      Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Sign in timed out. Check your connection and try again.')), ms))
+      ]);
+
     try {
       if (state.authMode === 'signup') {
-        const { data: res, error } = await supabase.auth.signUp({ email, password });
+        const { data: res, error } = await withTimeout(supabase.auth.signUp({ email, password }));
         if (error) {
           state.authError = error.message;
         } else if (!res.session) {
@@ -1107,7 +1113,7 @@ function bindEvents() {
           return;
         }
       } else {
-        const { data: res, error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data: res, error } = await withTimeout(supabase.auth.signInWithPassword({ email, password }));
         if (error) {
           state.authError = error.message;
         } else if (res?.user) {
