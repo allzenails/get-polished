@@ -354,3 +354,57 @@ body {
   cursor: pointer;
   z-index: 25;
 }
+
+@media (max-width: 419px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  body {
+    padding-bottom: 32px;
+  }
+
+  .topbar-inner {
+    padding: 12px 24px;
+  }
+
+  .top-nav {
+    display: flex;
+  }
+
+  .bottom-nav {
+    display: none;
+  }
+
+  .container {
+    max-width: 1180px;
+    padding: 20px 24px;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .tile {
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  }
+
+  .fab {
+    right: 28px;
+    bottom: 28px;
+  }
+}
+
+@media (min-width: 1140px) {
+  .grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 14px;
+  }
+}

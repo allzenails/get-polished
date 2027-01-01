@@ -114,13 +114,35 @@ const THEME_ICONS = {
   pastel: '🎨'
 };
 
-function renderTopbar() {
+const NAV_TABS = [
+  { id: 'collection', icon: '💅', label: 'Collection' },
+  { id: 'pick', icon: '✨', label: 'Pick for Me' },
+  { id: 'history', icon: '📅', label: 'History' },
+  { id: 'settings', icon: '⚙️', label: 'Settings' }
+];
+
+function renderTopbar(showNav = false) {
   const label = state.theme === 'pastel' ? `Pastel (${state.pastel})` : state.theme;
   const icon = THEME_ICONS[state.theme] || '◐';
   return `
     <header class="topbar">
-      <h1>Get Polished</h1>
-      <button class="theme-btn" id="themeBtn" type="button" title="Theme: ${label}" aria-label="Switch theme (currently ${label})" data-theme-icon="${state.theme}">${icon}</button>
+      <div class="topbar-inner">
+        <h1>Get Polished</h1>
+        ${
+          showNav
+            ? `<nav class="top-nav" aria-label="Main navigation">
+                ${NAV_TABS.map(
+                  (t) =>
+                    `<button class="top-nav-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">
+                      <span>${t.icon}</span>
+                      <span>${t.label}</span>
+                    </button>`
+                ).join('')}
+              </nav>`
+            : ''
+        }
+        <button class="theme-btn" id="themeBtn" type="button" title="Theme: ${label}" aria-label="Switch theme (currently ${label})" data-theme-icon="${state.theme}">${icon}</button>
+      </div>
     </header>
   `;
 }
@@ -556,7 +578,7 @@ function render() {
   }
 
   const showNav = isConfigured && state.user;
-  app.innerHTML = `${renderTopbar()}${body}${showNav ? renderBottomNav() : ''}`;
+  app.innerHTML = `${renderTopbar(showNav)}${body}${showNav ? renderBottomNav() : ''}`;
   bindEvents();
 }
 
