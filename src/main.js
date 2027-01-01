@@ -277,32 +277,223 @@ function renderAuthScreen() {
   `;
 }
 
+const WHEEL_COLORS = [
+  { name: 'Red', hex: '#e03131' },
+  { name: 'Coral', hex: '#ff6b6b' },
+  { name: 'Orange', hex: '#f76707' },
+  { name: 'Yellow', hex: '#fcc419' },
+  { name: 'Green', hex: '#2f9e44' },
+  { name: 'Teal', hex: '#0ca678' },
+  { name: 'Blue', hex: '#1c7ed6' },
+  { name: 'Purple', hex: '#7950f2' },
+  { name: 'Berry', hex: '#ae3ec9' },
+  { name: 'Pink', hex: '#f06595' },
+  { name: 'Rose gold', hex: '#e6a59e' },
+  { name: 'Gold', hex: '#d4af37' }
+];
+
+const NEUTRAL_COLORS = [
+  { name: 'White', hex: '#f8f9fa' },
+  { name: 'Silver', hex: '#ced4da' },
+  { name: 'Grey', hex: '#868e96' },
+  { name: 'Brown', hex: '#8d5524' },
+  { name: 'Nude', hex: '#e0c0a8' },
+  { name: 'Black', hex: '#212529' }
+];
+
+function polishMatchesColor(polish, selectedName) {
+  const target = selectedName.toLowerCase();
+  return (polish.colors || []).some((c) => String(c).toLowerCase().includes(target));
+}
+
+function getActiveFilterCount() {
+  let n = 0;
+  if (state.danOnly) n++;
+  if (state.magneticOnly) n++;
+  if (state.unwornOnly) n++;
+  if (state.ratedOnly) n++;
+  if (state.statusFilter) n++;
+  if (state.seasonFilter) n++;
+  n += state.selectedColors.length;
+  return n;
+}
+
+function renderColorWheel() {
+  const count = WHEEL_COLORS.length;
+  return `
+    <div class="card color-wheel-card">
+      <div class="filter-group-header">
+        <strong>Color Wheel <span class="muted">(${state.selectedColors.length}/3 selected)</span></strong>
+        ${
+          state.selectedColors.length
+            ? `<button class="btn-link" id="clearColorsBtn" type="button">Clear</button>`
+            : ''
+        }
+      </div>
+      <div class="color-wheel-wrap">
+        <div class="color-wheel" role="group" aria-label="Color wheel picker">
+          <div class="color-wheel-center">
+            ${
+              state.selectedColors.length
+                ? state.selectedColors.map((c) => `<span class="wheel-dot-mini" title="${escapeHtml(c)}" style="background:${escapeHtml([...WHEEL_COLORS, ...NEUTRAL_COLORS].find((x) => x.name === c)?.hex || '#888')}"></span>`).join('')
+                : `<span class="muted" style="font-size:0.7rem">Pick<br>up to 3</span>`
+            }
+          </div>
+          ${WHEEL_COLORS.map((c, idx) => {
+            const angle = (idx / count) * 360 - 90;
+            const active = state.selectedColors.includes(c.name);
+            const disabled = !active && state.selectedColors.length >= 3;
+            return `<button
+              class="wheel-swatch ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}"
+              data-wheel-color="${escapeHtml(c.name)}"
+              type="button"
+              title="${escapeHtml(c.name)}"
+              aria-label="${escapeHtml(c.name)}"
+              style="--angle:${angle}deg;background:${c.hex}"
+            ></button>`;
+          }).join('')}
+        </div>
+        <div class="neutral-swatches">
+          <div class="muted" style="font-size:0.75rem;margin-bottom:6px">Neutrals &amp; Metals</div>
+          <div class="neutral-grid">
+            ${NEUTRAL_COLORS.map((c) => {
+              const active = state.selectedColors.includes(c.name);
+              const disabled = !active && state.selectedColors.length >= 3;
+              return `<button
+                class="neutral-chip ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}"
+                data-wheel-color="${escapeHtml(c.name)}"
+                type="button"
+              >
+                <span class="neutral-dot" style="background:${c.hex}"></span>${escapeHtml(c.name)}
+              </button>`;
+            }).join('')}
+          </div>
+          ${
+            state.selectedColors.length
+              ? `<div class="selected-colors-row">
+                  ${state.selectedColors
+                    .map(
+                      (c) => `<button class="chip active" data-wheel-color="${escapeHtml(c)}" type="button">${escapeHtml(c)} ×</button>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderCollectionTab() {
   const filtered = state.polishes.filter((p) => {
     if (state.danOnly && !p.is_dan_color) return false;
     if (state.magneticOnly && !p.is_magnetic) return false;
+    if (state.unwornOnly && p.last_worn_at) return false;
+    if (state.ratedOnly && (p.rating === null || p.rating === undefined)) return false;
+    if (state.statusFilter && p.status !== state.statusFilter) return false;
     if (state.seasonFilter && !(p.seasons || []).includes(state.seasonFilter)) return false;
+    if (state.selectedColors.length > 0 && !state.selectedColors.some((c) => polishMatchesColor(p, c))) {
+      return false;
+    }
     if (state.search) {
       const q = state.search.toLowerCase();
-      const hay = `${p.name} ${p.brand} ${p.notes || ''}`.toLowerCase();
+      const hay = `${p.name} ${p.brand} ${(p.colors || []).join(' ')} ${(p.types || []).join(' ')} ${p.notes || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 
+  // Sort
+  filtered.sort((a, b) => {
+    if (state.sortBy === 'name') return (a.name || '').localeCompare(b.name || '');
+    if (state.sortBy === 'brand') return (a.brand || '').localeCompare(b.brand || '') || (a.name || '').localeCompare(b.name || '');
+    if (state.sortBy === 'rating') return (Number(b.rating ?? -1) - Number(a.rating ?? -1));
+    if (state.sortBy === 'most_worn') return (b.wear_count || 0) - (a.wear_count || 0);
+    if (state.sortBy === 'least_worn') {
+      const ad = a.last_worn_at || '0000-01-01';
+      const bd = b.last_worn_at || '0000-01-01';
+      return ad.localeCompare(bd);
+    }
+    return 0; // 'recent' keeps API order
+  });
+
   const shown = filtered.slice(0, state.page * state.pageSize);
+  const activeCount = getActiveFilterCount();
 
   return `
     <div class="container">
-      <input id="searchInput" class="search-input" type="search" placeholder="Search name, brand, notes..." value="${escapeHtml(state.search)}" />
-      <div class="chips">
-        <button class="chip ${state.danOnly ? 'active' : ''}" id="danChip" type="button">Dan Color</button>
-        <button class="chip ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button">Magnetic</button>
-        ${SEASONS.map(
-          (s) =>
-            `<button class="chip ${state.seasonFilter === s ? 'active' : ''}" data-season="${s}" type="button">${s}</button>`
-        ).join('')}
+      <div class="collection-toolbar">
+        <input id="searchInput" class="search-input" type="search" placeholder="Search name, brand, color, type, notes..." value="${escapeHtml(state.search)}" />
+        <div class="toolbar-actions">
+          <button class="chip ${state.showColorWheel || state.selectedColors.length ? 'active' : ''}" id="toggleWheelBtn" type="button">
+            🎨 Colors${state.selectedColors.length ? ` (${state.selectedColors.length})` : ''}
+          </button>
+          <button class="chip ${state.showFilters || activeCount ? 'active' : ''}" id="toggleFiltersBtn" type="button">
+            Filters${activeCount ? ` (${activeCount})` : ''}
+          </button>
+          <select id="sortSelect" class="sort-select" aria-label="Sort polishes">
+            <option value="recent" ${state.sortBy === 'recent' ? 'selected' : ''}>Newest</option>
+            <option value="name" ${state.sortBy === 'name' ? 'selected' : ''}>Name A–Z</option>
+            <option value="brand" ${state.sortBy === 'brand' ? 'selected' : ''}>Brand A–Z</option>
+            <option value="rating" ${state.sortBy === 'rating' ? 'selected' : ''}>Top Rated</option>
+            <option value="most_worn" ${state.sortBy === 'most_worn' ? 'selected' : ''}>Most Worn</option>
+            <option value="least_worn" ${state.sortBy === 'least_worn' ? 'selected' : ''}>Least Recent</option>
+          </select>
+          ${activeCount || state.search ? `<button class="btn-link" id="resetFiltersBtn" type="button">Reset</button>` : ''}
+        </div>
       </div>
+
+      ${state.showColorWheel ? renderColorWheel() : ''}
+
+      ${
+        state.showFilters
+          ? `
+        <div class="card filter-panel">
+          <div class="filter-group">
+            <div class="filter-group-label">Quick Flags</div>
+            <div class="filter-chips-wrap">
+              <button class="chip ${state.danOnly ? 'active' : ''}" id="danChip" type="button">♥ Dan Color</button>
+              <button class="chip ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button">🧲 Magnetic</button>
+              <button class="chip ${state.unwornOnly ? 'active' : ''}" id="unwornChip" type="button">Unworn</button>
+              <button class="chip ${state.ratedOnly ? 'active' : ''}" id="ratedChip" type="button">★ Rated</button>
+            </div>
+          </div>
+          <div class="filter-group">
+            <div class="filter-group-label">Status</div>
+            <div class="filter-chips-wrap">
+              ${['owned', 'wishlist', 'low', 'destashed']
+                .map(
+                  (st) =>
+                    `<button class="chip ${state.statusFilter === st ? 'active' : ''}" data-status-filter="${st}" type="button">${st}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="filter-group">
+            <div class="filter-group-label">Season</div>
+            <div class="filter-chips-wrap">
+              ${SEASONS.map(
+                (s) =>
+                  `<button class="chip ${state.seasonFilter === s ? 'active' : ''}" data-season="${s}" type="button">${s}</button>`
+              ).join('')}
+            </div>
+          </div>
+        </div>
+      `
+          : `
+        <div class="chips">
+          <button class="chip ${state.danOnly ? 'active' : ''}" id="danChip" type="button">♥ Dan Color</button>
+          <button class="chip ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button">🧲 Magnetic</button>
+          <button class="chip ${state.unwornOnly ? 'active' : ''}" id="unwornChip" type="button">Unworn</button>
+          <button class="chip ${state.ratedOnly ? 'active' : ''}" id="ratedChip" type="button">★ Rated</button>
+          ${SEASONS.map(
+            (s) =>
+              `<button class="chip ${state.seasonFilter === s ? 'active' : ''}" data-season="${s}" type="button">${s}</button>`
+          ).join('')}
+        </div>
+      `
+      }
 
       ${
         state.showAddForm
@@ -356,23 +547,48 @@ function renderCollectionTab() {
           : ''
       }
 
-      <p class="muted">${state.loadingData ? 'Loading collection...' : `${filtered.length} polish(es) shown`}</p>
+      <p class="muted" style="margin:8px 0 4px">${state.loadingData ? 'Loading collection...' : `${filtered.length} polish(es) shown`}</p>
       <div class="grid">
         ${shown
-          .map(
-            (p) => `
-          <div class="tile tile-clickable" data-open-polish="${p.id}" role="button" tabindex="0">
-            ${
-              p.cover_thumb_url
-                ? `<img class="tile-img" src="${escapeHtml(p.cover_thumb_url)}" alt="${escapeHtml(p.name)}" loading="lazy" />`
-                : `<div class="tile-img">No photo</div>`
-            }
-            <div class="tile-meta">
-              <div class="tile-name">${escapeHtml(p.name)}</div>
-              <div class="tile-brand">${escapeHtml(p.brand || '—')}</div>
-            </div>
-          </div>`
-          )
+          .map((p) => {
+            const hasRating = p.rating !== null && p.rating !== undefined;
+            const tagsLine = [...(p.colors || []).slice(0, 2), ...(p.types || []).slice(0, 1)].join(' · ');
+            const overlayLines = [
+              p.colors?.length ? `Colors: ${p.colors.join(', ')}` : '',
+              p.types?.length ? `Type: ${p.types.join(', ')}` : '',
+              p.finish ? `Finish: ${p.finish}` : '',
+              p.seasons?.length ? `Seasons: ${p.seasons.join(', ')}` : '',
+              hasRating ? `Rating: ★ ${Number(p.rating)}/10` : '',
+              p.wear_count ? `Worn: ${p.wear_count}×` : 'Unworn'
+            ].filter(Boolean);
+
+            return `
+              <div class="tile tile-clickable" data-open-polish="${p.id}" role="button" tabindex="0">
+                <div class="tile-media">
+                  ${
+                    p.cover_thumb_url
+                      ? `<img class="tile-img" src="${escapeHtml(p.cover_thumb_url)}" alt="${escapeHtml(p.name)}" loading="lazy" />`
+                      : `<div class="tile-img">No photo</div>`
+                  }
+                  <div class="tile-overlay">
+                    <div class="tile-overlay-brand">${escapeHtml(p.brand || '—')}</div>
+                    ${overlayLines.map((line) => `<div class="tile-overlay-line">${escapeHtml(line)}</div>`).join('')}
+                  </div>
+                </div>
+                <div class="tile-meta">
+                  <div class="tile-name">${escapeHtml(p.name)}</div>
+                  <div class="tile-subrow">
+                    <span class="tile-brand">${escapeHtml(p.brand || '—')}</span>
+                    <span class="tile-badges">
+                      ${hasRating ? `<span class="tile-badge">★${Number(p.rating)}</span>` : ''}
+                      ${p.is_magnetic ? `<span class="tile-badge" title="Magnetic">🧲</span>` : ''}
+                      ${p.is_dan_color ? `<span class="tile-badge" title="Dan Color">♥</span>` : ''}
+                    </span>
+                  </div>
+                  ${tagsLine ? `<div class="tile-tags">${escapeHtml(tagsLine)}</div>` : ''}
+                </div>
+              </div>`;
+          })
           .join('')}
       </div>
 
@@ -721,13 +937,21 @@ function renderPolishDetailModal() {
 
             let valueHtml = '';
             if (isEditing) {
-              if (f.type === 'select' || f.type === 'rating') {
+              if (f.type === 'rating') {
+                const startVal = displayVal !== '' && displayVal !== null && displayVal !== undefined ? Number(displayVal) : 5;
+                valueHtml = `
+                  <div class="rating-slider-row" id="detailRatingWrap">
+                    <input class="detail-range" id="activeEditInput" type="range" min="0" max="10" step="0.5" value="${startVal}" data-edit-key="${f.key}" data-edit-type="${f.type}" />
+                    <span class="rating-slider-val" id="detailRatingVal">★ ${startVal} / 10</span>
+                    <button class="btn-link" type="button" id="clearDetailRatingBtn">Clear</button>
+                  </div>`;
+              } else if (f.type === 'select') {
                 valueHtml = `
                   <select class="detail-inline-input" id="activeEditInput" data-edit-key="${f.key}" data-edit-type="${f.type}">
                     ${f.options
                       .map(
                         (opt) =>
-                          `<option value="${escapeHtml(opt)}" ${String(displayVal) === String(opt) ? 'selected' : ''}>${opt === '' ? '— none —' : f.type === 'rating' ? `${opt} / 10` : opt}</option>`
+                          `<option value="${escapeHtml(opt)}" ${String(displayVal) === String(opt) ? 'selected' : ''}>${opt === '' ? '— none —' : opt}</option>`
                       )
                       .join('')}
                   </select>`;
@@ -912,6 +1136,76 @@ function bindEvents() {
 
   document.getElementById('magneticChip')?.addEventListener('click', () => {
     state.magneticOnly = !state.magneticOnly;
+    state.page = 1;
+    render();
+  });
+
+  document.getElementById('unwornChip')?.addEventListener('click', () => {
+    state.unwornOnly = !state.unwornOnly;
+    state.page = 1;
+    render();
+  });
+
+  document.getElementById('ratedChip')?.addEventListener('click', () => {
+    state.ratedOnly = !state.ratedOnly;
+    state.page = 1;
+    render();
+  });
+
+  document.querySelectorAll('[data-status-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const st = btn.dataset.statusFilter;
+      state.statusFilter = state.statusFilter === st ? '' : st;
+      state.page = 1;
+      render();
+    });
+  });
+
+  document.getElementById('toggleWheelBtn')?.addEventListener('click', () => {
+    state.showColorWheel = !state.showColorWheel;
+    render();
+  });
+
+  document.getElementById('toggleFiltersBtn')?.addEventListener('click', () => {
+    state.showFilters = !state.showFilters;
+    render();
+  });
+
+  document.getElementById('sortSelect')?.addEventListener('change', (e) => {
+    state.sortBy = e.target.value;
+    state.page = 1;
+    render();
+  });
+
+  document.getElementById('resetFiltersBtn')?.addEventListener('click', () => {
+    state.search = '';
+    state.danOnly = false;
+    state.magneticOnly = false;
+    state.unwornOnly = false;
+    state.ratedOnly = false;
+    state.statusFilter = '';
+    state.seasonFilter = '';
+    state.selectedColors = [];
+    state.sortBy = 'recent';
+    state.page = 1;
+    render();
+  });
+
+  document.querySelectorAll('[data-wheel-color]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const c = btn.dataset.wheelColor;
+      if (state.selectedColors.includes(c)) {
+        state.selectedColors = state.selectedColors.filter((x) => x !== c);
+      } else if (state.selectedColors.length < 3) {
+        state.selectedColors = [...state.selectedColors, c];
+      }
+      state.page = 1;
+      render();
+    });
+  });
+
+  document.getElementById('clearColorsBtn')?.addEventListener('click', () => {
+    state.selectedColors = [];
     state.page = 1;
     render();
   });
@@ -1178,12 +1472,37 @@ function bindEvents() {
 
   // Polish Detail Modal (open, close, toggles, click-to-edit live save, photo replace, delete)
   document.querySelectorAll('[data-open-polish]').forEach((card) => {
+    let holdTimer = null;
+    let didHold = false;
+
     const open = () => {
+      if (didHold) {
+        didHold = false;
+        return;
+      }
       state.selectedPolishId = card.dataset.openPolish;
       state.editingField = null;
       state.detailSaveStatus = '';
       render();
     };
+
+    card.addEventListener('touchstart', () => {
+      didHold = false;
+      holdTimer = setTimeout(() => {
+        didHold = true;
+        card.classList.add('is-holding');
+      }, 320);
+    }, { passive: true });
+
+    const endHold = () => {
+      clearTimeout(holdTimer);
+      if (card.classList.contains('is-holding')) {
+        setTimeout(() => card.classList.remove('is-holding'), 1200);
+      }
+    };
+    card.addEventListener('touchend', endHold, { passive: true });
+    card.addEventListener('touchcancel', endHold, { passive: true });
+
     card.addEventListener('click', open);
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -1240,7 +1559,19 @@ function bindEvents() {
       }
     };
 
-    if (activeEdit.tagName === 'SELECT') {
+    if (activeEdit.type === 'range') {
+      const valEl = document.getElementById('detailRatingVal');
+      activeEdit.addEventListener('input', () => {
+        if (valEl) valEl.textContent = `★ ${activeEdit.value} / 10`;
+      });
+      activeEdit.addEventListener('change', commit);
+      document.getElementById('clearDetailRatingBtn')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await updatePolishField(pid, key, '', 'rating');
+        state.editingField = null;
+        render();
+      });
+    } else if (activeEdit.tagName === 'SELECT') {
       activeEdit.addEventListener('change', commit);
       activeEdit.addEventListener('blur', () => {
         if (state.editingField === key) {
