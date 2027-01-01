@@ -129,6 +129,10 @@ const TAB_TITLES = {
   settings: 'Settings'
 };
 
+function renderBrandMark() {
+  return `<span class="brand-mark" aria-hidden="true">💅</span>`;
+}
+
 function renderTopbar(showNav = false) {
   const label = state.theme === 'pastel' ? `Pastel (${state.pastel})` : state.theme;
   const icon = THEME_ICONS[state.theme] || '◐';
@@ -142,7 +146,8 @@ function renderTopbar(showNav = false) {
               ? `<button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="${state.mobileMenuOpen}">☰</button>`
               : ''
           }
-          <h1>${heading}</h1>
+          ${showNav ? '' : renderBrandMark()}
+          <h1 class="${showNav ? 'page-heading' : 'brand-title'}">${heading}</h1>
         </div>
         <button class="theme-btn" id="themeBtn" type="button" title="Theme: ${label}" aria-label="Switch theme (currently ${label})" data-theme-icon="${state.theme}">${icon}</button>
       </div>
@@ -154,8 +159,8 @@ function renderSidebar() {
   return `
     <aside class="sidebar" aria-label="Main navigation">
       <div class="sidebar-brand">
-        <span class="sidebar-logo">💅</span>
-        <span class="sidebar-title">Get Polished</span>
+        ${renderBrandMark()}
+        <span class="brand-title sidebar-title">Get Polished</span>
       </div>
       <nav class="sidebar-nav">
         ${NAV_TABS.map(
@@ -974,7 +979,8 @@ applyTheme();
 render();
 
 if (isConfigured && supabase) {
-  supabase.auth.getSession().then(({ data: { session } }) => {
+  const finishAuthCheck = (session) => {
+    if (!state.authLoading) return;
     state.user = session?.user ?? null;
     state.authLoading = false;
     if (state.user) {
@@ -982,9 +988,31 @@ if (isConfigured && supabase) {
     } else {
       render();
     }
-  });
+  };
+
+  const sessionTimeout = setTimeout(() => {
+    finishAuthCheck(null);
+  }, 3500);
+
+  supabase.auth
+    .getSession()
+    .then(({ data, error }) => {
+      clearTimeout(sessionTimeout);
+      if (error) {
+        state.authError = error.message;
+        finishAuthCheck(null);
+        return;
+      }
+      finishAuthCheck(data?.session ?? null);
+    })
+    .catch((err) => {
+      clearTimeout(sessionTimeout);
+      state.authError = err?.message || 'Could not verify session. Please sign in.';
+      finishAuthCheck(null);
+    });
 
   supabase.auth.onAuthStateChange((_event, session) => {
+    clearTimeout(sessionTimeout);
     const prevId = state.user?.id;
     state.user = session?.user ?? null;
     state.authLoading = false;
