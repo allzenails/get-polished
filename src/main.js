@@ -545,7 +545,7 @@ function renderHistoryTab() {
                   <div class="card">
                     <div style="display:flex;justify-content:space-between;align-items:center">
                       <strong>${escapeHtml(log.worn_date)}</strong>
-                      ${log.rating ? `<span class="muted">${'★'.repeat(log.rating)}</span>` : ''}
+                      ${log.rating !== null && log.rating !== undefined ? `<span class="muted">★ ${Number(log.rating)} / 10</span>` : ''}
                     </div>
                     ${
                       log.photo_thumb_url
@@ -608,9 +608,12 @@ function renderSettingsTab() {
   `;
 }
 
+const RATING_OPTIONS = ['', ...Array.from({ length: 21 }, (_, i) => (i * 0.5).toString())];
+
 const DETAIL_FIELD_CONFIG = [
   { key: 'name', label: 'Name', type: 'text', placeholder: 'Polish name' },
   { key: 'brand', label: 'Brand', type: 'text', placeholder: 'e.g., ILNP, Mooncat' },
+  { key: 'rating', label: 'Rating (0–10)', type: 'rating', options: RATING_OPTIONS },
   { key: 'status', label: 'Status', type: 'select', options: ['owned', 'wishlist', 'low', 'destashed'] },
   { key: 'colors', label: 'Colors', type: 'array', placeholder: 'Comma-separated (e.g., Red, Berry)' },
   { key: 'types', label: 'Types / Effects', type: 'array', placeholder: 'Comma-separated (e.g., Shimmer, Holo)' },
@@ -630,7 +633,9 @@ async function updatePolishField(polishId, key, rawValue, type = 'text') {
   if (!polish || !supabase || !state.user) return;
 
   let value = rawValue;
-  if (type === 'array') {
+  if (type === 'rating') {
+    value = rawValue === '' || rawValue === null || rawValue === undefined ? null : Number(rawValue);
+  } else if (type === 'array') {
     value = String(rawValue || '')
       .split(',')
       .map((s) => s.trim())
@@ -716,13 +721,13 @@ function renderPolishDetailModal() {
 
             let valueHtml = '';
             if (isEditing) {
-              if (f.type === 'select') {
+              if (f.type === 'select' || f.type === 'rating') {
                 valueHtml = `
                   <select class="detail-inline-input" id="activeEditInput" data-edit-key="${f.key}" data-edit-type="${f.type}">
                     ${f.options
                       .map(
                         (opt) =>
-                          `<option value="${escapeHtml(opt)}" ${String(displayVal) === String(opt) ? 'selected' : ''}>${opt || '— none —'}</option>`
+                          `<option value="${escapeHtml(opt)}" ${String(displayVal) === String(opt) ? 'selected' : ''}>${opt === '' ? '— none —' : f.type === 'rating' ? `${opt} / 10` : opt}</option>`
                       )
                       .join('')}
                   </select>`;
@@ -732,7 +737,13 @@ function renderPolishDetailModal() {
                 valueHtml = `<input class="detail-inline-input" id="activeEditInput" type="text" data-edit-key="${f.key}" data-edit-type="${f.type}" value="${escapeHtml(displayVal)}" placeholder="${escapeHtml(f.placeholder || '')}" />`;
               }
             } else {
-              valueHtml = `<div class="detail-value ${displayVal ? '' : 'detail-value-empty'}">${displayVal ? escapeHtml(displayVal) : 'Tap to add'}</div>`;
+              const hasVal = displayVal !== '' && displayVal !== null && displayVal !== undefined;
+              const shownText = hasVal
+                ? f.type === 'rating'
+                  ? `★ ${Number(displayVal)} / 10`
+                  : displayVal
+                : '';
+              valueHtml = `<div class="detail-value ${hasVal ? '' : 'detail-value-empty'}">${hasVal ? escapeHtml(shownText) : 'Tap to add'}</div>`;
             }
 
             return `
@@ -1067,7 +1078,7 @@ function bindEvents() {
     const data = new FormData(e.target);
     const worn_date = String(data.get('worn_date') || new Date().toISOString().slice(0, 10));
     const ratingVal = data.get('rating');
-    const rating = ratingVal ? Number(ratingVal) : null;
+    const rating = ratingVal !== '' && ratingVal !== null ? Number(ratingVal) : null;
     const notes = String(data.get('notes') || '').trim();
     const photoFile = data.get('photo');
 

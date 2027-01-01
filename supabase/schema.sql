@@ -54,7 +54,7 @@ create table if not exists public.wear_logs (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
   worn_date date not null default current_date,
-  rating smallint check (rating between 1 and 5),
+  rating numeric(3,1) check (rating >= 0 and rating <= 10),
   notes text default '',
   photo_thumb_url text,
   photo_full_url text,
