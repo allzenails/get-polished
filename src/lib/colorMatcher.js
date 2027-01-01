@@ -176,32 +176,41 @@ export function colorDistance(a, b) {
 }
 
 /**
- * Returns the minimum perceptual color distance between a polish's color tags
- * and an array of picked hex colors. Returns Infinity if no tag can be mapped.
+ * Returns the average best perceptual color distance across all picked hex colors.
+ * Returns Infinity if any picked color has no mappable polish color tag.
  */
 export function minPolishColorDistance(polish, pickedHexes) {
   const targets = pickedHexes.map(hexToRgb).filter(Boolean);
   if (!targets.length) return 0;
 
-  let best = Infinity;
-  for (const tag of polish.colors || []) {
-    const rgb = colorTagToRgb(tag);
-    if (!rgb) continue;
-    for (const t of targets) {
+  const tagRgbs = (polish.colors || []).map(colorTagToRgb).filter(Boolean);
+  if (!tagRgbs.length) return Infinity;
+
+  let total = 0;
+  for (const t of targets) {
+    let bestForTarget = Infinity;
+    for (const rgb of tagRgbs) {
       const d = colorDistance(rgb, t);
-      if (d < best) best = d;
+      if (d < bestForTarget) bestForTarget = d;
     }
+    total += bestForTarget;
   }
-  return best;
+  return total / targets.length;
 }
 
 /**
- * Returns true if the polish has at least one color tag approximately matching
- * any of the picked hex colors (default threshold ~195 on the 0-765 weighted scale).
+ * Returns true if the polish matches ALL picked hex colors (AND logic):
+ * every selected color must have at least one color tag within `threshold`.
  */
 export function polishMatchesHexColors(polish, pickedHexes, threshold = 195) {
   if (!pickedHexes || pickedHexes.length === 0) return true;
-  return minPolishColorDistance(polish, pickedHexes) <= threshold;
+  const targets = pickedHexes.map(hexToRgb).filter(Boolean);
+  if (!targets.length) return true;
+
+  const tagRgbs = (polish.colors || []).map(colorTagToRgb).filter(Boolean);
+  if (!tagRgbs.length) return false;
+
+  return targets.every((t) => tagRgbs.some((rgb) => colorDistance(rgb, t) <= threshold));
 }
 
 /**
