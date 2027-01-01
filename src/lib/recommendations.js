@@ -42,6 +42,7 @@ export function scorePolishes(polishes, filters = {}, customTags = [], now = new
   const candidates = polishes.filter((p) => {
     if (p.status !== 'owned') return false;
     if (filters.danOnly && !p.is_dan_color) return false;
+    if (filters.magneticOnly && !p.is_magnetic) return false;
     if (filters.unwornOnly && p.last_worn_at) return false;
     if (filters.type && !(p.types || []).includes(filters.type)) return false;
     if (filters.mood && !(p.moods || []).includes(filters.mood)) return false;

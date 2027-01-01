@@ -36,10 +36,12 @@ const state = {
   customTags: [],
   search: '',
   danOnly: false,
+  magneticOnly: false,
   seasonFilter: '',
   pageSize: 48,
   page: 1,
   recDanOnly: false,
+  recMagneticOnly: false,
   recUnwornOnly: false,
   showAddForm: false,
   lastBrand: '',
@@ -269,6 +271,7 @@ function renderAuthScreen() {
 function renderCollectionTab() {
   const filtered = state.polishes.filter((p) => {
     if (state.danOnly && !p.is_dan_color) return false;
+    if (state.magneticOnly && !p.is_magnetic) return false;
     if (state.seasonFilter && !(p.seasons || []).includes(state.seasonFilter)) return false;
     if (state.search) {
       const q = state.search.toLowerCase();
@@ -285,6 +288,7 @@ function renderCollectionTab() {
       <input id="searchInput" class="search-input" type="search" placeholder="Search name, brand, notes..." value="${escapeHtml(state.search)}" />
       <div class="chips">
         <button class="chip ${state.danOnly ? 'active' : ''}" id="danChip" type="button">Dan Color</button>
+        <button class="chip ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button">Magnetic</button>
         ${SEASONS.map(
           (s) =>
             `<button class="chip ${state.seasonFilter === s ? 'active' : ''}" data-season="${s}" type="button">${s}</button>`
@@ -327,8 +331,9 @@ function renderCollectionTab() {
             <label>Seasons (comma-separated)</label>
             <input name="seasons" placeholder="${SEASONS.join(', ')}" />
           </div>
-          <div class="field">
+          <div class="field" style="display:flex;gap:16px;flex-wrap:wrap">
             <label><input type="checkbox" name="is_dan_color" style="width:auto" /> Dan Color</label>
+            <label><input type="checkbox" name="is_magnetic" style="width:auto" /> Magnetic</label>
           </div>
           <div class="btn-row">
             <button class="btn btn-primary" type="submit" data-mode="close" ${state.savingPolish ? 'disabled' : ''}>
@@ -378,7 +383,7 @@ function renderPickTab() {
   const season = getCurrentSeason();
   const picks = scorePolishes(
     state.polishes,
-    { danOnly: state.recDanOnly, unwornOnly: state.recUnwornOnly },
+    { danOnly: state.recDanOnly, magneticOnly: state.recMagneticOnly, unwornOnly: state.recUnwornOnly },
     state.customTags
   ).slice(0, 5);
 
@@ -389,6 +394,7 @@ function renderPickTab() {
         <p class="muted">Season right now: <strong>${season}</strong>. Rule-based picks with zero AI cost.</p>
         <div class="chips">
           <button class="chip ${state.recDanOnly ? 'active' : ''}" id="recDanChip" type="button">Dan Color only</button>
+          <button class="chip ${state.recMagneticOnly ? 'active' : ''}" id="recMagneticChip" type="button">Magnetic only</button>
           <button class="chip ${state.recUnwornOnly ? 'active' : ''}" id="recUnwornChip" type="button">Unworn only</button>
         </div>
       </div>
@@ -571,7 +577,7 @@ function renderSettingsTab() {
         <h3 style="margin-top:0">Import from CSV</h3>
         <p class="muted">
           Upload a spreadsheet exported as <code>.csv</code>. Expected columns (any order, optional except <code>name</code>):
-          <code>name, brand, colors, types, glitter_size, is_dan_color, seasons, holidays, moods, status, notes</code>.
+          <code>name, brand, colors, types, glitter_size, is_dan_color, is_magnetic, seasons, holidays, moods, status, notes</code>.
           Duplicates matching the same brand + name are automatically skipped.
         </p>
         <input type="file" id="csvFileInput" accept=".csv,text/csv" ${state.importingCsv ? 'disabled' : ''} />
@@ -731,6 +737,12 @@ function bindEvents() {
     render();
   });
 
+  document.getElementById('magneticChip')?.addEventListener('click', () => {
+    state.magneticOnly = !state.magneticOnly;
+    state.page = 1;
+    render();
+  });
+
   document.querySelectorAll('[data-season]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const s = btn.dataset.season;
@@ -839,6 +851,11 @@ function bindEvents() {
   // Pick for Me filters
   document.getElementById('recDanChip')?.addEventListener('click', () => {
     state.recDanOnly = !state.recDanOnly;
+    render();
+  });
+
+  document.getElementById('recMagneticChip')?.addEventListener('click', () => {
+    state.recMagneticOnly = !state.recMagneticOnly;
     render();
   });
 

@@ -104,6 +104,7 @@ export function mapCsvRowsToPolishes(csvRows, existingPolishes, ownerId) {
       types: splitList(r.types || r.type || r.finish_type || r.effects),
       glitter_size: (r.glitter_size || r.glitter || 'none').trim().toLowerCase() || 'none',
       is_dan_color: parseBool(r.is_dan_color || r.dan_color || r.dan),
+      is_magnetic: parseBool(r.is_magnetic || r.magnetic),
       finish: (r.finish || 'glossy').trim().toLowerCase(),
       opacity: (r.opacity || r.coats || '2 coats').trim(),
       seasons: splitList(r.seasons || r.season),

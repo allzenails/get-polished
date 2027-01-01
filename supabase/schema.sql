@@ -11,6 +11,7 @@ create table if not exists public.polishes (
   types text[] default '{}',
   glitter_size text default 'none',
   is_dan_color boolean default false,
+  is_magnetic boolean default false,
   finish text default 'glossy',
   opacity text default '2 coats',
   depth text default '',
