@@ -1540,7 +1540,6 @@ h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; }
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
   transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.25s var(--ease);
-  animation: tile-in 0.4s var(--ease) both;
 }
 @media (hover: hover) {
   .tile:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
@@ -1597,3 +1596,42 @@ h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; }
   .tile, .detail-modal { animation: none; }
   * { transition-duration: 0.01ms !important; }
 }
+
+/* ---- Round 2: cards = thumbnail only; detail = two matching photos ---- */
+.tile-media .tile-img { aspect-ratio: 1 / 1; }
+.tile-media { border-radius: 0; }
+.detail-photo-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.detail-photo-col { flex: none; width: 100%; }
+.detail-photo { aspect-ratio: 1 / 1; object-fit: cover; width: 100%; }
+.detail-photo-caption { font-size: var(--text-xs); font-weight: var(--weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); align-self: flex-start; }
+.photo-btn { min-height: 34px; font-size: var(--text-sm); }
+
+/* ---- Round 2 UX audit fixes ---- */
+body.modal-open { overflow: hidden; }
+.detail-modal.no-anim { animation: none; }
+.drawer-backdrop { animation: fade-in 0.2s ease both; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.detail-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.detail-photo-empty { border: 2px dashed var(--border); background: var(--surface-alt); }
+
+/* Phones: detail opens as a bottom sheet (easier thumb reach) */
+@media (max-width: 639px) {
+  .detail-modal {
+    top: auto; bottom: 0; left: 0; right: 0;
+    transform: none; width: 100%; max-height: 92vh;
+    border-radius: 24px 24px 0 0;
+    animation: sheet-in 0.3s var(--ease) both;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .detail-modal::before { content: ""; width: 40px; height: 4px; border-radius: 4px; background: var(--border); margin: 8px auto 0; flex: none; }
+  .fab { bottom: calc(20px + env(safe-area-inset-bottom)); }
+}
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+
+/* Touch targets & tactile feedback */
+.tile:active { transform: scale(0.985); }
+.icon-btn, .chip, .btn, .photo-btn { -webkit-tap-highlight-color: transparent; }
+.photo-btn { min-height: 40px; }
+.tile-img-empty { background: repeating-linear-gradient(135deg, var(--surface-alt), var(--surface-alt) 10px, color-mix(in srgb, var(--surface-alt) 70%, var(--surface)) 10px, color-mix(in srgb, var(--surface-alt) 70%, var(--surface)) 20px); }
+.empty-state { text-align: center; padding: var(--space-8) var(--space-4); border-style: dashed; }
+.search-input { border-radius: var(--radius-pill); }

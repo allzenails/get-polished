@@ -632,9 +632,13 @@ function renderCollectionTab() {
 
             return `
               <div class="tile tile-clickable" data-open-polish="${p.id}" role="button" tabindex="0">
-                <div class="tile-photos">
-                  ${photoSlot(p, 'nails', p.cover_thumb_url)}
-                  ${photoSlot(p, 'bottle', p.bottle_thumb_url)}
+                <div class="tile-media">
+                  ${
+                    p.cover_thumb_url
+                      ? `<img class="tile-img" src="${escapeHtml(p.cover_thumb_url)}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" />`
+                      : `<div class="tile-img tile-img-empty"><span aria-hidden="true">💅</span><small>No photo</small></div>`
+                  }
+                  ${polishOverlayHtml(p)}
                 </div>
                 <div class="tile-meta">
                   <div class="tile-name">${escapeHtml(p.name)}</div>
@@ -663,27 +667,6 @@ function renderCollectionTab() {
     </div>
     <button class="fab" id="fabAdd" type="button" aria-label="Add polish">+</button>
   `;
-}
-
-function photoSlot(p, kind, url) {
-  const label = kind === 'nails' ? 'Nails' : 'Bottle';
-  const has = Boolean(url);
-  const overlay = kind === 'nails' ? polishOverlayHtml(p) : '';
-  return `
-    <div class="photo-slot">
-      <div class="tile-media photo-${kind}">
-        ${
-          has
-            ? `<img class="tile-img" src="${escapeHtml(url)}" alt="${label}: ${escapeHtml(p.name)}" loading="lazy" />`
-            : `<div class="tile-img tile-img-empty"><span aria-hidden="true">${kind === 'nails' ? '💅' : '🧴'}</span><small>No ${label.toLowerCase()}</small></div>`
-        }
-        ${overlay}
-      </div>
-      <label class="photo-btn" data-stop title="${has ? 'Edit' : 'Add'} ${label.toLowerCase()} photo">
-        ${has ? 'Edit' : 'Add'} ${label.toLowerCase()}
-        <input type="file" accept="image/*" hidden data-photo-input="${kind}" data-polish-id="${p.id}" />
-      </label>
-    </div>`;
 }
 
 function polishOverlayHtml(p) {
@@ -982,6 +965,7 @@ function detailPhoto(p, kind, src) {
   const label = kind === 'nails' ? 'Nails' : 'Bottle';
   return `
     <div class="detail-photo-col">
+      <span class="detail-photo-caption">${label}</span>
       ${
         src
           ? `<img class="detail-photo" src="${escapeHtml(src)}" alt="${label}: ${escapeHtml(p.name)}" />`
@@ -1096,6 +1080,14 @@ function render() {
   const app = document.getElementById('app');
   if (!app) return;
 
+  // UX: remember focus, caret, and scroll positions so re-rendering never feels jumpy.
+  const prevActive = document.activeElement;
+  const prevId = prevActive && prevActive !== document.body ? prevActive.id : '';
+  const prevSel = prevId && 'selectionStart' in prevActive ? [prevActive.selectionStart, prevActive.selectionEnd] : null;
+  const prevBody = document.querySelector('.detail-body');
+  const prevBodyScroll = prevBody ? prevBody.scrollTop : 0;
+  const modalWasOpen = Boolean(document.querySelector('.detail-modal'));
+
   try {
     let body = '';
 
@@ -1148,6 +1140,22 @@ function render() {
       </div>
     `;
   }
+  document.body.classList.toggle('modal-open', Boolean(state.selectedPolishId));
+  const modalEl = document.querySelector('.detail-modal');
+  if (modalEl) {
+    if (modalWasOpen) modalEl.classList.add('no-anim');
+    const b = modalEl.querySelector('.detail-body');
+    if (b) b.scrollTop = prevBodyScroll;
+  }
+  if (prevId && prevId !== 'activeEditInput') {
+    const el = document.getElementById(prevId);
+    if (el && !document.getElementById('activeEditInput')) {
+      el.focus({ preventScroll: true });
+      if (prevSel && el.setSelectionRange) {
+        try { el.setSelectionRange(prevSel[0], prevSel[1]); } catch (_) { /* non-text input */ }
+      }
+    }
+  }
   const activeInput = document.getElementById('activeEditInput');
   if (activeInput) {
     activeInput.focus();
@@ -1158,7 +1166,19 @@ function render() {
   }
 }
 
+let searchTimer = null;
+
 function bindEvents() {
+  if (!window.__escBound) {
+    window.__escBound = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.selectedPolishId && !state.editingField) {
+        state.selectedPolishId = null;
+        state.detailSaveStatus = '';
+        render();
+      }
+    });
+  }
   document.getElementById('themeBtn')?.addEventListener('click', cycleTheme);
 
   // Auth events
@@ -1294,7 +1314,8 @@ function bindEvents() {
   document.getElementById('searchInput')?.addEventListener('input', (e) => {
     state.search = e.target.value;
     state.page = 1;
-    render();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(render, 180);
   });
 
   document.getElementById('danChip')?.addEventListener('click', () => {

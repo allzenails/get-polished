@@ -236,3 +236,7 @@ Runs locally in plain JavaScript — instant, predictable, and free.
 - **Two photos per polish:** `polishes.cover_thumb_url` / `cover_photo_url` = **nails** (used as the thumbnail); `bottle_thumb_url` / `bottle_photo_url` = **bottle** (new columns, migration `add_bottle_photo_columns`).
 - Each collection card shows nails + bottle side by side, with a small **Add / Edit** button under each (uploads are compressed in-browser like all photos). The same buttons appear in the detail modal, and the Add form has an optional bottle photo field.
 - Visual refresh: soft gradient backdrop, violet→pink accent gradient (brand, primary buttons, active chips, FAB), rounder cards with layered shadows, hover lift, fade-in animations (respecting reduced motion), focus rings, serif headings.
+
+### Revision: card/detail split + UX audit
+- Collection cards show **only the nails thumbnail** (no photo buttons). The **detail view** shows Nails + Bottle as two equal square photos with captions and Add/Edit buttons.
+- UX fixes: search no longer loses focus while typing (focus/caret/scroll preserved across renders, search debounced 180 ms); Esc closes the detail view; page scroll locks behind it; detail opens as a bottom sheet on phones; no replayed animations on every re-render; larger touch targets; clearer empty states.
