@@ -574,8 +574,12 @@ function renderCollectionTab() {
           <h3 style="margin-top:0">Add Polish</h3>
           <div id="dupWarning"></div>
           <div class="field">
-            <label>Photo (auto-compressed to 2 WebP sizes)</label>
+            <label>Nails photo (auto-compressed)</label>
             <input type="file" name="photo" id="addPhoto" accept="image/*" />
+          </div>
+          <div class="field">
+            <label>Bottle photo (optional)</label>
+            <input type="file" name="bottle_photo" accept="image/*" />
           </div>
           <div class="field">
             <label>Brand</label>
@@ -625,27 +629,12 @@ function renderCollectionTab() {
           .map((p) => {
             const hasRating = p.rating !== null && p.rating !== undefined;
             const tagsLine = [...(p.colors || []).slice(0, 2), ...(p.types || []).slice(0, 1)].join(' · ');
-            const overlayLines = [
-              p.colors?.length ? `Colors: ${p.colors.join(', ')}` : '',
-              p.types?.length ? `Type: ${p.types.join(', ')}` : '',
-              p.finish ? `Finish: ${p.finish}` : '',
-              p.seasons?.length ? `Seasons: ${p.seasons.join(', ')}` : '',
-              hasRating ? `Rating: ★ ${Number(p.rating)}/10` : '',
-              p.wear_count ? `Worn: ${p.wear_count}×` : 'Unworn'
-            ].filter(Boolean);
 
             return `
               <div class="tile tile-clickable" data-open-polish="${p.id}" role="button" tabindex="0">
-                <div class="tile-media">
-                  ${
-                    p.cover_thumb_url
-                      ? `<img class="tile-img" src="${escapeHtml(p.cover_thumb_url)}" alt="${escapeHtml(p.name)}" loading="lazy" />`
-                      : `<div class="tile-img">No photo</div>`
-                  }
-                  <div class="tile-overlay">
-                    <div class="tile-overlay-brand">${escapeHtml(p.brand || '—')}</div>
-                    ${overlayLines.map((line) => `<div class="tile-overlay-line">${escapeHtml(line)}</div>`).join('')}
-                  </div>
+                <div class="tile-photos">
+                  ${photoSlot(p, 'nails', p.cover_thumb_url)}
+                  ${photoSlot(p, 'bottle', p.bottle_thumb_url)}
                 </div>
                 <div class="tile-meta">
                   <div class="tile-name">${escapeHtml(p.name)}</div>
@@ -674,6 +663,43 @@ function renderCollectionTab() {
     </div>
     <button class="fab" id="fabAdd" type="button" aria-label="Add polish">+</button>
   `;
+}
+
+function photoSlot(p, kind, url) {
+  const label = kind === 'nails' ? 'Nails' : 'Bottle';
+  const has = Boolean(url);
+  const overlay = kind === 'nails' ? polishOverlayHtml(p) : '';
+  return `
+    <div class="photo-slot">
+      <div class="tile-media photo-${kind}">
+        ${
+          has
+            ? `<img class="tile-img" src="${escapeHtml(url)}" alt="${label}: ${escapeHtml(p.name)}" loading="lazy" />`
+            : `<div class="tile-img tile-img-empty"><span aria-hidden="true">${kind === 'nails' ? '💅' : '🧴'}</span><small>No ${label.toLowerCase()}</small></div>`
+        }
+        ${overlay}
+      </div>
+      <label class="photo-btn" data-stop title="${has ? 'Edit' : 'Add'} ${label.toLowerCase()} photo">
+        ${has ? 'Edit' : 'Add'} ${label.toLowerCase()}
+        <input type="file" accept="image/*" hidden data-photo-input="${kind}" data-polish-id="${p.id}" />
+      </label>
+    </div>`;
+}
+
+function polishOverlayHtml(p) {
+  const hasRating = p.rating !== null && p.rating !== undefined;
+  const lines = [
+    p.colors?.length ? `Colors: ${p.colors.join(', ')}` : '',
+    p.types?.length ? `Type: ${p.types.join(', ')}` : '',
+    p.finish ? `Finish: ${p.finish}` : '',
+    p.seasons?.length ? `Seasons: ${p.seasons.join(', ')}` : '',
+    hasRating ? `Rating: ★ ${Number(p.rating)}/10` : '',
+    p.wear_count ? `Worn: ${p.wear_count}×` : 'Unworn'
+  ].filter(Boolean);
+  return `<div class="tile-overlay">
+    <div class="tile-overlay-brand">${escapeHtml(p.brand || '—')}</div>
+    ${lines.map((line) => `<div class="tile-overlay-line">${escapeHtml(line)}</div>`).join('')}
+  </div>`;
 }
 
 function renderPickTab() {
@@ -952,12 +978,26 @@ async function updatePolishField(polishId, key, rawValue, type = 'text') {
   if (updatedStatusEl) updatedStatusEl.textContent = state.detailSaveStatus;
 }
 
+function detailPhoto(p, kind, src) {
+  const label = kind === 'nails' ? 'Nails' : 'Bottle';
+  return `
+    <div class="detail-photo-col">
+      ${
+        src
+          ? `<img class="detail-photo" src="${escapeHtml(src)}" alt="${label}: ${escapeHtml(p.name)}" />`
+          : `<div class="detail-photo detail-photo-empty">No ${label.toLowerCase()} photo</div>`
+      }
+      <label class="photo-btn">
+        ${src ? 'Edit' : 'Add'} ${label.toLowerCase()}
+        <input type="file" accept="image/*" hidden data-photo-input="${kind}" data-polish-id="${p.id}" />
+      </label>
+    </div>`;
+}
+
 function renderPolishDetailModal() {
   if (!state.selectedPolishId) return '';
   const p = state.polishes.find((x) => x.id === state.selectedPolishId);
   if (!p) return '';
-
-  const imgSrc = p.cover_photo_url || p.cover_thumb_url;
 
   return `
     <div class="drawer-backdrop" id="detailBackdrop"></div>
@@ -975,15 +1015,8 @@ function renderPolishDetailModal() {
 
       <div class="detail-body">
         <div class="detail-photo-row">
-          ${
-            imgSrc
-              ? `<img class="detail-photo" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" />`
-              : `<div class="detail-photo detail-photo-empty">No photo yet</div>`
-          }
-          <label class="btn" style="cursor:pointer;min-width:44px;padding:0 14px" title="${imgSrc ? 'Replace photo' : 'Add photo'}" aria-label="${imgSrc ? 'Replace photo' : 'Add photo'}">
-            <span aria-hidden="true" style="font-size:1.1rem">📷</span>
-            <input type="file" id="detailPhotoInput" accept="image/*" style="display:none" />
-          </label>
+          ${detailPhoto(p, 'nails', p.cover_photo_url || p.cover_thumb_url)}
+          ${detailPhoto(p, 'bottle', p.bottle_photo_url || p.bottle_thumb_url)}
         </div>
 
         <div class="detail-toggles">
@@ -1406,6 +1439,11 @@ function bindEvents() {
       if (photoFile instanceof File && photoFile.size > 0) {
         uploaded = await uploadTwoSizePhoto(supabase, state.user.id, photoFile, 'polishes');
       }
+      const bottleFile = data.get('bottle_photo');
+      let uploadedBottle = null;
+      if (bottleFile instanceof File && bottleFile.size > 0) {
+        uploadedBottle = await uploadTwoSizePhoto(supabase, state.user.id, bottleFile, 'bottles');
+      }
 
       const newPolish = {
         id: crypto.randomUUID(),
@@ -1422,6 +1460,8 @@ function bindEvents() {
         moods: [],
         cover_thumb_url: uploaded?.thumbUrl || null,
         cover_photo_url: uploaded?.fullUrl || null,
+        bottle_thumb_url: uploadedBottle?.thumbUrl || null,
+        bottle_photo_url: uploadedBottle?.fullUrl || null,
         last_worn_at: null,
         wear_count: 0
       };
@@ -1729,35 +1769,49 @@ function bindEvents() {
     }
   }
 
-  document.getElementById('detailPhotoInput')?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    const p = state.polishes.find((x) => x.id === state.selectedPolishId);
-    if (!file || !p || !supabase || !state.user) return;
-    state.detailSaveStatus = 'Uploading photo...';
-    const statusEl = document.getElementById('detailSaveStatus');
-    if (statusEl) statusEl.textContent = state.detailSaveStatus;
-    try {
-      const uploaded = await uploadTwoSizePhoto(supabase, state.user.id, file, 'polishes');
-      await supabase
-        .from('polishes')
-        .update({ cover_thumb_url: uploaded.thumbUrl, cover_photo_url: uploaded.fullUrl })
-        .eq('id', p.id);
-      await supabase.from('polish_photos').insert({
-        owner_id: state.user.id,
-        polish_id: p.id,
-        thumb_path: uploaded.thumbPath,
-        thumb_url: uploaded.thumbUrl,
-        full_path: uploaded.fullPath,
-        full_url: uploaded.fullUrl,
-        is_cover: true
-      });
-      p.cover_thumb_url = uploaded.thumbUrl;
-      p.cover_photo_url = uploaded.fullUrl;
-      state.detailSaveStatus = 'Photo saved';
-    } catch (err) {
-      state.detailSaveStatus = `Photo failed: ${err.message || err}`;
-    }
-    render();
+  // Photo add/edit buttons (cards + detail modal). Buttons must not open the detail modal.
+  document.querySelectorAll('[data-stop]').forEach((el) => {
+    el.addEventListener('click', (e) => e.stopPropagation());
+    el.addEventListener('keydown', (e) => e.stopPropagation());
+  });
+  document.querySelectorAll('[data-photo-input]').forEach((input) => {
+    input.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      const kind = input.dataset.photoInput;
+      const p = state.polishes.find((x) => x.id === input.dataset.polishId);
+      if (!file || !p || !supabase || !state.user) return;
+      state.detailSaveStatus = 'Uploading photo...';
+      const statusEl = document.getElementById('detailSaveStatus');
+      if (statusEl) statusEl.textContent = state.detailSaveStatus;
+      const label = input.closest('.photo-btn');
+      if (label) label.classList.add('is-busy');
+      try {
+        const uploaded = await uploadTwoSizePhoto(supabase, state.user.id, file, kind === 'bottle' ? 'bottles' : 'polishes');
+        const patch =
+          kind === 'bottle'
+            ? { bottle_thumb_url: uploaded.thumbUrl, bottle_photo_url: uploaded.fullUrl }
+            : { cover_thumb_url: uploaded.thumbUrl, cover_photo_url: uploaded.fullUrl };
+        const { error } = await supabase.from('polishes').update(patch).eq('id', p.id);
+        if (error) throw error;
+        if (kind !== 'bottle') {
+          await supabase.from('polish_photos').insert({
+            owner_id: state.user.id,
+            polish_id: p.id,
+            thumb_path: uploaded.thumbPath,
+            thumb_url: uploaded.thumbUrl,
+            full_path: uploaded.fullPath,
+            full_url: uploaded.fullUrl,
+            is_cover: true
+          });
+        }
+        Object.assign(p, patch);
+        state.detailSaveStatus = 'Photo saved';
+      } catch (err) {
+        state.detailSaveStatus = `Photo failed: ${err.message || err}`;
+        alert(state.detailSaveStatus);
+      }
+      render();
+    });
   });
 
   document.getElementById('deletePolishBtn')?.addEventListener('click', async () => {

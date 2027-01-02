@@ -228,3 +228,11 @@ Runs locally in plain JavaScript — instant, predictable, and free.
    - Manage custom tags & holidays.
    - CSV spreadsheet import tool.
    - Sign out.
+
+
+---
+
+## Update: Two-photo cards & visual polish
+- **Two photos per polish:** `polishes.cover_thumb_url` / `cover_photo_url` = **nails** (used as the thumbnail); `bottle_thumb_url` / `bottle_photo_url` = **bottle** (new columns, migration `add_bottle_photo_columns`).
+- Each collection card shows nails + bottle side by side, with a small **Add / Edit** button under each (uploads are compressed in-browser like all photos). The same buttons appear in the detail modal, and the Add form has an optional bottle photo field.
+- Visual refresh: soft gradient backdrop, violet→pink accent gradient (brand, primary buttons, active chips, FAB), rounder cards with layered shadows, hover lift, fade-in animations (respecting reduced motion), focus rings, serif headings.

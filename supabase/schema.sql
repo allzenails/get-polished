@@ -23,6 +23,8 @@ create table if not exists public.polishes (
   notes text default '',
   cover_thumb_url text,
   cover_photo_url text,
+  bottle_thumb_url text,
+  bottle_photo_url text,
   last_worn_at date,
   wear_count integer default 0,
   created_at timestamptz default now(),
