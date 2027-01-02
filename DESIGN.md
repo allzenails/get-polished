@@ -241,4 +241,4 @@ Runs locally in plain JavaScript — instant, predictable, and free.
 - Collection cards show **only the nails thumbnail** (no photo buttons). The **detail view** shows Nails + Bottle as two equal square photos with captions and Add/Edit buttons.
 - UX fixes: search no longer loses focus while typing (focus/caret/scroll preserved across renders, search debounced 180 ms); Esc closes the detail view; page scroll locks behind it; detail opens as a bottom sheet on phones; no replayed animations on every re-render; larger touch targets; clearer empty states.
 
-- **Flat emoji:** emoji render in Google's monochrome *Noto Emoji* font (via `@font-face` + `unicode-range` in `styles.css`), so they inherit text color (e.g. white on active chips) instead of using color emoji.
+- **Emoji:** rendered with Google's *Noto Color Emoji* (loaded in `index.html`, listed in the font stack) so they look the same on every device.
