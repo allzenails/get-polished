@@ -66,6 +66,7 @@ const state = {
   csvStatus: '',
   importingCsv: false,
   mobileMenuOpen: false,
+  sidebarMode: localStorage.getItem('gp_sidebar') === 'collapsed' ? 'collapsed' : 'expanded',
   selectedPolishId: null,
   editingField: null,
   detailSaveStatus: ''
@@ -166,6 +167,9 @@ function renderBrandTitle() {
   return `<span class="brand-title"><span class="brand-get">Get</span> <em class="brand-polished">Polished</em></span>`;
 }
 
+const PANEL_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>`;
+const SIGNOUT_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>`;
+
 function renderTopbar(showNav = false) {
   const label = state.theme === 'pastel' ? `Pastel (${state.pastel})` : state.theme;
   const icon = THEME_ICONS[state.theme] || '◐';
@@ -175,7 +179,8 @@ function renderTopbar(showNav = false) {
         <div class="topbar-left">
           ${
             showNav
-              ? `<button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="${state.mobileMenuOpen}">☰</button>`
+              ? `<button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="${state.mobileMenuOpen}">☰</button>
+                 <button class="icon-btn topbar-sidebar-toggle" id="topbarSidebarToggle" type="button" title="Show sidebar" aria-label="Show sidebar">${PANEL_ICON_SVG}</button>`
               : ''
           }
           <div class="topbar-brand ${showNav ? 'mobile-only-brand' : ''}">
@@ -191,24 +196,33 @@ function renderTopbar(showNav = false) {
 }
 
 function renderSidebar() {
+  const isCollapsed = state.sidebarMode === 'collapsed';
   return `
-    <aside class="sidebar" aria-label="Main navigation">
+    <aside class="sidebar" aria-label="Main navigation" aria-hidden="${isCollapsed}">
       <div class="sidebar-brand">
-        ${renderBrandMark()}
-        <span class="sidebar-title">${renderBrandTitle()}</span>
+        <div class="sidebar-brand-left">
+          ${renderBrandMark()}
+          <span class="sidebar-title">${renderBrandTitle()}</span>
+        </div>
+        <button class="sidebar-toggle-btn" id="sidebarToggleBtn" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">
+          ${PANEL_ICON_SVG}
+        </button>
       </div>
       <nav class="sidebar-nav">
         ${NAV_TABS.map(
           (t) => `
-          <button class="sidebar-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">
-            <span class="sidebar-icon">${t.icon}</span>
-            <span>${t.label}</span>
+          <button class="sidebar-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button" title="${t.label}" aria-label="${t.label}">
+            <span class="sidebar-icon" aria-hidden="true">${t.icon}</span>
+            <span class="sidebar-label">${t.label}</span>
           </button>`
         ).join('')}
       </nav>
       <div class="sidebar-footer">
         <div class="sidebar-user">${escapeHtml(state.user?.email || '')}</div>
-        <button class="sidebar-signout" id="sidebarSignOutBtn" type="button">Sign out</button>
+        <button class="sidebar-signout" id="sidebarSignOutBtn" type="button" title="Sign out" aria-label="Sign out">
+          <span class="sidebar-signout-icon" aria-hidden="true">${SIGNOUT_ICON_SVG}</span>
+          <span class="sidebar-signout-text">Sign out</span>
+        </button>
       </div>
     </aside>
   `;
@@ -227,8 +241,8 @@ function renderMobileDrawer() {
         ${NAV_TABS.map(
           (t) => `
           <button class="sidebar-item ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">
-            <span class="sidebar-icon">${t.icon}</span>
-            <span>${t.label}</span>
+            <span class="sidebar-icon" aria-hidden="true">${t.icon}</span>
+            <span class="sidebar-label">${t.label}</span>
           </button>`
         ).join('')}
       </nav>
@@ -481,20 +495,23 @@ function renderCollectionTab() {
       <div class="collection-toolbar">
         <input id="searchInput" class="search-input" type="search" placeholder="Search name, brand, color, type, notes..." value="${escapeHtml(state.search)}" />
         <div class="toolbar-actions">
-          <button class="chip ${state.showColorWheel || state.selectedColors.length ? 'active' : ''}" id="toggleWheelBtn" type="button">
-            🎨 Colors${state.selectedColors.length ? ` (${state.selectedColors.length})` : ''}
+          <button class="chip chip-emoji ${state.showColorWheel || state.selectedColors.length ? 'active' : ''}" id="toggleWheelBtn" type="button" title="Filter by color" aria-label="Filter by color${state.selectedColors.length ? ` (${state.selectedColors.length} selected)` : ''}">
+            <span aria-hidden="true">🎨</span>${state.selectedColors.length ? `<span class="chip-count">${state.selectedColors.length}</span>` : ''}
           </button>
           <button class="chip ${state.showFilters || activeCount ? 'active' : ''}" id="toggleFiltersBtn" type="button">
-            Filters${activeCount ? ` (${activeCount})` : ''}
+            Filters${activeCount ? ` <span class="chip-count">(${activeCount})</span>` : ''}
           </button>
-          <select id="sortSelect" class="sort-select" aria-label="Sort polishes">
-            <option value="recent" ${state.sortBy === 'recent' ? 'selected' : ''}>Newest</option>
-            <option value="name" ${state.sortBy === 'name' ? 'selected' : ''}>Name A–Z</option>
-            <option value="brand" ${state.sortBy === 'brand' ? 'selected' : ''}>Brand A–Z</option>
-            <option value="rating" ${state.sortBy === 'rating' ? 'selected' : ''}>Top Rated</option>
-            <option value="most_worn" ${state.sortBy === 'most_worn' ? 'selected' : ''}>Most Worn</option>
-            <option value="least_worn" ${state.sortBy === 'least_worn' ? 'selected' : ''}>Least Recent</option>
-          </select>
+          <div class="sort-select-wrap">
+            <select id="sortSelect" class="sort-select" aria-label="Sort polishes">
+              <option value="recent" ${state.sortBy === 'recent' ? 'selected' : ''}>Newest</option>
+              <option value="name" ${state.sortBy === 'name' ? 'selected' : ''}>Name A–Z</option>
+              <option value="brand" ${state.sortBy === 'brand' ? 'selected' : ''}>Brand A–Z</option>
+              <option value="rating" ${state.sortBy === 'rating' ? 'selected' : ''}>Top Rated</option>
+              <option value="most_worn" ${state.sortBy === 'most_worn' ? 'selected' : ''}>Most Worn</option>
+              <option value="least_worn" ${state.sortBy === 'least_worn' ? 'selected' : ''}>Least Recent</option>
+            </select>
+            <span class="sort-select-chevron" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9" /></svg></span>
+          </div>
           ${activeCount || state.search ? `<button class="btn-link" id="resetFiltersBtn" type="button">Reset</button>` : ''}
         </div>
       </div>
@@ -508,10 +525,10 @@ function renderCollectionTab() {
           <div class="filter-group">
             <div class="filter-group-label">Quick Flags</div>
             <div class="filter-chips-wrap">
-              <button class="chip ${state.danOnly ? 'active' : ''}" id="danChip" type="button">♥ Dan Color</button>
-              <button class="chip ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button">🧲 Magnetic</button>
-              <button class="chip ${state.unwornOnly ? 'active' : ''}" id="unwornChip" type="button">Unworn</button>
-              <button class="chip ${state.ratedOnly ? 'active' : ''}" id="ratedChip" type="button">★ Rated</button>
+              <button class="chip chip-emoji ${state.danOnly ? 'active' : ''}" id="danChip" type="button" title="Dan Color" aria-label="Dan Color" aria-pressed="${state.danOnly}">🩷</button>
+              <button class="chip chip-emoji ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button" title="Magnetic" aria-label="Magnetic" aria-pressed="${state.magneticOnly}">🧲</button>
+              <button class="chip ${state.unwornOnly ? 'active' : ''}" id="unwornChip" type="button" aria-pressed="${state.unwornOnly}">Unworn</button>
+              <button class="chip chip-emoji ${state.ratedOnly ? 'active' : ''}" id="ratedChip" type="button" title="Rated" aria-label="Rated" aria-pressed="${state.ratedOnly}">⭐</button>
             </div>
           </div>
           <div class="filter-group">
@@ -538,10 +555,10 @@ function renderCollectionTab() {
       `
           : `
         <div class="chips">
-          <button class="chip ${state.danOnly ? 'active' : ''}" id="danChip" type="button">♥ Dan Color</button>
-          <button class="chip ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button">🧲 Magnetic</button>
-          <button class="chip ${state.unwornOnly ? 'active' : ''}" id="unwornChip" type="button">Unworn</button>
-          <button class="chip ${state.ratedOnly ? 'active' : ''}" id="ratedChip" type="button">★ Rated</button>
+          <button class="chip chip-emoji ${state.danOnly ? 'active' : ''}" id="danChip" type="button" title="Dan Color" aria-label="Dan Color" aria-pressed="${state.danOnly}">🩷</button>
+          <button class="chip chip-emoji ${state.magneticOnly ? 'active' : ''}" id="magneticChip" type="button" title="Magnetic" aria-label="Magnetic" aria-pressed="${state.magneticOnly}">🧲</button>
+          <button class="chip ${state.unwornOnly ? 'active' : ''}" id="unwornChip" type="button" aria-pressed="${state.unwornOnly}">Unworn</button>
+          <button class="chip chip-emoji ${state.ratedOnly ? 'active' : ''}" id="ratedChip" type="button" title="Rated" aria-label="Rated" aria-pressed="${state.ratedOnly}">⭐</button>
           ${SEASONS.map(
             (s) =>
               `<button class="chip ${state.seasonFilter === s ? 'active' : ''}" data-season="${s}" type="button">${s}</button>`
@@ -586,9 +603,9 @@ function renderCollectionTab() {
             <label>Seasons (comma-separated)</label>
             <input name="seasons" placeholder="${SEASONS.join(', ')}" />
           </div>
-          <div class="field" style="display:flex;gap:16px;flex-wrap:wrap">
-            <label><input type="checkbox" name="is_dan_color" style="width:auto" /> Dan Color</label>
-            <label><input type="checkbox" name="is_magnetic" style="width:auto" /> Magnetic</label>
+          <div class="field" style="display:flex;gap:10px;flex-wrap:wrap">
+            <label class="inline-check" title="Dan Color" aria-label="Dan Color"><input type="checkbox" name="is_dan_color" /> <span aria-hidden="true">🩷</span></label>
+            <label class="inline-check" title="Magnetic" aria-label="Magnetic"><input type="checkbox" name="is_magnetic" /> <span aria-hidden="true">🧲</span></label>
           </div>
           <div class="btn-row">
             <button class="btn btn-primary" type="submit" data-mode="close" ${state.savingPolish ? 'disabled' : ''}>
@@ -637,7 +654,7 @@ function renderCollectionTab() {
                     <span class="tile-badges">
                       ${hasRating ? `<span class="tile-badge">★${Number(p.rating)}</span>` : ''}
                       ${p.is_magnetic ? `<span class="tile-badge" title="Magnetic">🧲</span>` : ''}
-                      ${p.is_dan_color ? `<span class="tile-badge" title="Dan Color">♥</span>` : ''}
+                      ${p.is_dan_color ? `<span class="tile-badge" title="Dan Color">🩷</span>` : ''}
                     </span>
                   </div>
                   ${tagsLine ? `<div class="tile-tags">${escapeHtml(tagsLine)}</div>` : ''}
@@ -673,9 +690,9 @@ function renderPickTab() {
         <h2 style="margin-top:0">Pick for Me</h2>
         <p class="muted">Season right now: <strong>${season}</strong>. Rule-based picks with zero AI cost.</p>
         <div class="chips">
-          <button class="chip ${state.recDanOnly ? 'active' : ''}" id="recDanChip" type="button">Dan Color only</button>
-          <button class="chip ${state.recMagneticOnly ? 'active' : ''}" id="recMagneticChip" type="button">Magnetic only</button>
-          <button class="chip ${state.recUnwornOnly ? 'active' : ''}" id="recUnwornChip" type="button">Unworn only</button>
+          <button class="chip chip-emoji ${state.recDanOnly ? 'active' : ''}" id="recDanChip" type="button" title="Dan Color only" aria-label="Dan Color only" aria-pressed="${state.recDanOnly}">🩷</button>
+          <button class="chip chip-emoji ${state.recMagneticOnly ? 'active' : ''}" id="recMagneticChip" type="button" title="Magnetic only" aria-label="Magnetic only" aria-pressed="${state.recMagneticOnly}">🧲</button>
+          <button class="chip ${state.recUnwornOnly ? 'active' : ''}" id="recUnwornChip" type="button" aria-pressed="${state.recUnwornOnly}">Unworn</button>
         </div>
       </div>
 
@@ -963,18 +980,18 @@ function renderPolishDetailModal() {
               ? `<img class="detail-photo" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" />`
               : `<div class="detail-photo detail-photo-empty">No photo yet</div>`
           }
-          <label class="btn" style="cursor:pointer">
-            📷 ${imgSrc ? 'Replace photo' : 'Add photo'}
+          <label class="btn" style="cursor:pointer;min-width:44px;padding:0 14px" title="${imgSrc ? 'Replace photo' : 'Add photo'}" aria-label="${imgSrc ? 'Replace photo' : 'Add photo'}">
+            <span aria-hidden="true" style="font-size:1.1rem">📷</span>
             <input type="file" id="detailPhotoInput" accept="image/*" style="display:none" />
           </label>
         </div>
 
         <div class="detail-toggles">
-          <button class="chip ${p.is_dan_color ? 'active' : ''}" id="detailToggleDan" type="button">
-            ${p.is_dan_color ? '✓ ' : ''}Dan Color
+          <button class="chip chip-emoji ${p.is_dan_color ? 'active' : ''}" id="detailToggleDan" type="button" title="Dan Color" aria-label="Toggle Dan Color" aria-pressed="${Boolean(p.is_dan_color)}">
+            🩷
           </button>
-          <button class="chip ${p.is_magnetic ? 'active' : ''}" id="detailToggleMagnetic" type="button">
-            ${p.is_magnetic ? '✓ ' : ''}Magnetic
+          <button class="chip chip-emoji ${p.is_magnetic ? 'active' : ''}" id="detailToggleMagnetic" type="button" title="Magnetic" aria-label="Toggle Magnetic" aria-pressed="${Boolean(p.is_magnetic)}">
+            🧲
           </button>
         </div>
 
@@ -1072,7 +1089,7 @@ function render() {
 
     if (showNav) {
       app.innerHTML = `
-        <div class="app-shell">
+        <div class="app-shell" data-sidebar="${state.sidebarMode}">
           ${renderSidebar()}
           <div class="app-main">
             ${renderTopbar(true)}
@@ -1184,6 +1201,18 @@ function bindEvents() {
     state.mobileMenuOpen = false;
     await supabase.auth.signOut();
   });
+
+  // 3-state sidebar active toggle (expanded <-> collapsed; tablet auto-compacts via CSS)
+  const toggleSidebar = () => {
+    state.sidebarMode = state.sidebarMode === 'collapsed' ? 'expanded' : 'collapsed';
+    localStorage.setItem('gp_sidebar', state.sidebarMode);
+    const shell = document.querySelector('.app-shell');
+    const aside = document.querySelector('.sidebar');
+    if (shell) shell.setAttribute('data-sidebar', state.sidebarMode);
+    if (aside) aside.setAttribute('aria-hidden', String(state.sidebarMode === 'collapsed'));
+  };
+  document.getElementById('sidebarToggleBtn')?.addEventListener('click', toggleSidebar);
+  document.getElementById('topbarSidebarToggle')?.addEventListener('click', toggleSidebar);
 
   // Mobile drawer
   document.getElementById('menuBtn')?.addEventListener('click', () => {
